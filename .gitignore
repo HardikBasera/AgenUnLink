@@ -1,0 +1,10 @@
+# Built on each machine
+/Binaries/
+/Intermediate/
+node_modules/
+/Node/mcp-server/build/
+
+# Local
+.agenlink/
+*.log
+.env

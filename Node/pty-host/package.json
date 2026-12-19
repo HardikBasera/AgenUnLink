@@ -1,0 +1,10 @@
+{
+  "name": "agen-link-pty-host",
+  "version": "0.4.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "dependencies": {
+    "node-pty": "^1.0.0"
+  }
+}
