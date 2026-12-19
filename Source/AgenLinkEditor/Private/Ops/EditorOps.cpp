@@ -69,6 +69,19 @@ namespace AgenLink::Ops
 		}
 		// These run code or write any property, the switch included, so they follow the switch of agen_execute_code.
 		static const TSet<FString> Powerful = { TEXT("py"), TEXT("exec"), TEXT("set"), TEXT("setnopec"), TEXT("obj"), TEXT("editdefault"), TEXT("ke"), TEXT("ce"), TEXT("kismetevent") };
+		// "py." and "py_" reach the same command as "py", so each word also counts without what follows its first sign.
+		for (int32 Index = Words.Num() - 1; Index >= 0; --Index)
+		{
+			int32 Length = 0;
+			while (Length < Words[Index].Len() && FChar::IsAlnum(Words[Index][Length]))
+			{
+				++Length;
+			}
+			if (Length > 0 && Length < Words[Index].Len())
+			{
+				Words.Add(Words[Index].Left(Length));
+			}
+		}
 		for (const FString& Each : Words)
 		{
 			if (Each == TEXT("quit") || Each == TEXT("exit") || Each == TEXT("quit_editor") || Each == TEXT("debug") || Each.StartsWith(TEXT("crash")))
