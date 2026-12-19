@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agenLinkRequest } from "./agenLinkClient.js";
+import { agenUnLinkRequest } from "./agenUnLinkClient.js";
 import { memoryTools } from "./memory.js";
 
 /** How long the editor waits for its game thread, and how long this server waits for the editor, per command. The editor gives up first. */
@@ -29,7 +29,7 @@ export interface ToolDef {
 /** A tool that passes its arguments on under its own name without the prefix. */
 function bridgeTool(command: string, description: string, schema: z.ZodRawShape = {}): ToolDef {
   const { clientMs } = BUDGETS[command] ?? DEFAULT_BUDGET;
-  return { name: `agen_${command}`, description, schema, run: (port, args) => agenLinkRequest(port, command, args, clientMs) };
+  return { name: `agen_${command}`, description, schema, run: (port, args) => agenUnLinkRequest(port, command, args, clientMs) };
 }
 
 /**
@@ -52,7 +52,7 @@ export const tools: ToolDef[] = [
       "back to writing editor scripts — read 'verdict', tell the user what the editor is busy with, and retry.",
     schema: {},
     // Short timeout: this must never touch the main thread, so a slow answer is itself a failure signal.
-    run: (port) => agenLinkRequest(port, "ping", {}, BUDGETS.ping.clientMs),
+    run: (port) => agenUnLinkRequest(port, "ping", {}, BUDGETS.ping.clientMs),
   },
   bridgeTool(
     "get_project_info",
@@ -229,7 +229,7 @@ export const tools: ToolDef[] = [
   ),
   bridgeTool(
     "capture_screenshot",
-    "Capture the running game (view 'game'; the level viewport when Play-In-Editor is not running) or the level viewport (view 'scene') to a PNG under .agenlink/screenshots/ and return its absolute path - then READ that image file to look at it yourself instead of asking the user what things look like.",
+    "Capture the running game (view 'game'; the level viewport when Play-In-Editor is not running) or the level viewport (view 'scene') to a PNG under .agenunlink/screenshots/ and return its absolute path - then READ that image file to look at it yourself instead of asking the user what things look like.",
     {
       view: z.enum(["game", "scene"]).optional().describe("Which view to capture (default 'game')."),
       width: z.number().int().positive().max(4096).optional().describe("Largest width (default 1280); the picture keeps its proportions."),
@@ -246,7 +246,7 @@ export const tools: ToolDef[] = [
   ),
   bridgeTool(
     "execute_code",
-    "Run a short Python snippet inside the editor (the unreal module is available after 'import unreal') - the LAST RESORT for editor operations no other agen_ tool covers. The value of a last line that is an expression is returned as returnValue, and what print() writes is returned in logs. DISABLED by default: on a 'disabled' error, ask the user to allow it in Window > Agen-Link > Settings > Code execution, then retry.",
+    "Run a short Python snippet inside the editor (the unreal module is available after 'import unreal') - the LAST RESORT for editor operations no other agen_ tool covers. The value of a last line that is an expression is returned as returnValue, and what print() writes is returned in logs. DISABLED by default: on a 'disabled' error, ask the user to allow it in Window > AgenUnLink > Settings > Code execution, then retry.",
     {
       code: z.string().describe("Python code; end with an expression to return its value."),
     },

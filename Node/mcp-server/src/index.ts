@@ -2,12 +2,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { tools } from "./tools.js";
-import { defaultPort } from "./agenLinkClient.js";
+import { defaultPort } from "./agenUnLinkClient.js";
 
 const PORT = defaultPort();
 
 const server = new McpServer({
-  name: "agen-link-unreal",
+  name: "agenunlink-unreal",
   version: "0.1.0",
 });
 
@@ -29,10 +29,10 @@ async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   // stdout is the MCP JSON-RPC channel — log only to stderr.
-  process.stderr.write(`[agen-link-mcp] ready; targeting Agen-Link on 127.0.0.1:${PORT}\n`);
+  process.stderr.write(`[agenunlink-mcp] ready; targeting AgenUnLink on 127.0.0.1:${PORT}\n`);
 }
 
 main().catch((e: unknown) => {
-  process.stderr.write(`[agen-link-mcp] fatal: ${(e as Error)?.message ?? String(e)}\n`);
+  process.stderr.write(`[agenunlink-mcp] fatal: ${(e as Error)?.message ?? String(e)}\n`);
   process.exit(1);
 });

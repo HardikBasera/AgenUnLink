@@ -1,7 +1,7 @@
 const { encode, Decoder, T } = require('./protocol');
 
 const SECRET_KEYS = ['UBPTY_TOKEN', 'UBPTY_ARGS', 'UBPTY_CMD', 'UBPTY_CWD', 'UBPTY_PARENT_PID',
-  'UBPTY_COLS', 'UBPTY_ROWS', 'AGEN_LINK_TOKEN'];
+  'UBPTY_COLS', 'UBPTY_ROWS', 'AGEN_UNLINK_TOKEN'];
 const MAX_PREAUTH_BYTES = 4096;
 
 /** Child environment: parent env with TERM set and host secrets removed. */

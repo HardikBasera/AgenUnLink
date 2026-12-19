@@ -17,20 +17,20 @@ interface MemoryEntry {
   text: string;
 }
 
-// Trust AGEN_LINK_PROJECT_ROOT only when this process is actually running inside that project.
+// Trust AGEN_UNLINK_PROJECT_ROOT only when this process is actually running inside that project.
 // The Antigravity CLI reads a GLOBAL config (~/.gemini/config/mcp_config.json) holding the env of the
 // LAST editor-started project — if the user runs agy standalone in some other folder, that stale root
 // must not receive this session's memory. cwd is the CLI's launch dir (the real project), so fall back
 // to it whenever cwd is outside the env root.
 const projectRoot = (): string => {
-  const env = process.env.AGEN_LINK_PROJECT_ROOT;
+  const env = process.env.AGEN_UNLINK_PROJECT_ROOT;
   const cwd = process.cwd();
   if (!env) return cwd;
   const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   return (norm(cwd) + "/").startsWith(norm(env) + "/") ? env : cwd;
 };
-const author = (): string => process.env.AGEN_LINK_CLI ?? "unknown";
-const memoryDir = (): string => join(projectRoot(), ".agenlink", "memory");
+const author = (): string => process.env.AGEN_UNLINK_CLI ?? "unknown";
+const memoryDir = (): string => join(projectRoot(), ".agenunlink", "memory");
 const storePath = (): string => join(memoryDir(), "memory.jsonl");
 
 function readEntries(): MemoryEntry[] {

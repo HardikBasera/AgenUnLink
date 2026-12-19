@@ -5,6 +5,6 @@ node_modules/
 /Node/mcp-server/build/
 
 # Local
-.agenlink/
+.agenunlink/
 *.log
 .env

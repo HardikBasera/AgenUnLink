@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Installs the two Node.js helpers of Agen-Link inside the plugin folder: node-pty for the terminal, and the MCP server.
+  Installs the two Node.js helpers of AgenUnLink inside the plugin folder: node-pty for the terminal, and the MCP server.
   Needs Node.js 20 or newer. Run it again at any time.
 #>
 param([switch]$Quiet)
@@ -24,5 +24,5 @@ Invoke-Npm (Join-Path $node 'pty-host') @('ci', '--no-audit', '--no-fund')
 Invoke-Npm (Join-Path $node 'mcp-server') @('ci', '--no-audit', '--no-fund')
 Invoke-Npm (Join-Path $node 'mcp-server') @('run', 'build')
 if (-not (Test-Path (Join-Path $node 'mcp-server\build\index.js'))) { Stop-Setup 'the MCP server was not built' }
-Write-Host 'Agen-Link is set up. Start the session again in Window > Agen-Link.' -ForegroundColor Green
+Write-Host 'AgenUnLink is set up. Start the session again in Window > AgenUnLink.' -ForegroundColor Green
 exit 0

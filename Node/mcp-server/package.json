@@ -1,12 +1,12 @@
 {
-  "name": "agen-link-unreal-mcp",
+  "name": "agenunlink-mcp",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "description": "MCP server exposing the live Unreal Editor to an AI CLI over a localhost TCP bridge.",
   "bin": {
-    "agen-link-unreal-mcp": "build/index.js"
+    "agenunlink-mcp": "build/index.js"
   },
   "scripts": {
     "build": "tsc",
