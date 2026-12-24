@@ -117,7 +117,9 @@ var require_policy = __commonJS({
     var nameOf = (cwd, p) => path.basename(plain(p) ? path.resolve(cwd, p) : String(p));
     function inside(root, p) {
       if (!plain(p)) return false;
-      const rel = path.relative(real(root), real(path.resolve(root, p)));
+      const at = path.resolve(root, p);
+      if (/^[\\/]{2}/.test(at) && path.parse(at).root.toLowerCase() !== path.parse(path.resolve(root)).root.toLowerCase()) return false;
+      const rel = path.relative(real(root), real(at));
       return rel === "" || rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
     }
     var clip = (s) => {
@@ -210,7 +212,7 @@ var require_policy = __commonJS({
       }
       if (mine === "agen_manage_asset") {
         const verb = { move: "Move", copy: "Copy", delete: "Delete" }[input.action] || "Replace";
-        return { key: `${mine}:${input.action}`, title: `${verb} ${path.posix.basename(String(input.path || "a file"))}?`, detail: "This changes files in your project. Ctrl+Z can't undo it.", code: clip([input.path, input.destination].filter(Boolean).join("\nto ")) };
+        return { key: `${mine}:${JSON.stringify([input.action, input.path, input.destination])}`, title: `${verb} ${path.posix.basename(String(input.path || "a file"))}?`, detail: "This changes files in your project. Ctrl+Z can't undo it.", code: clip([input.path, input.destination].filter(Boolean).join("\nto ")) };
       }
       if (mine === "agen_execute_code") return { key: "code:" + input.code, title: "Run code inside Unreal?", detail: "wants to run this Python code in your editor.", code: clip(input.code) };
       if (mine === "agen_execute_console_command") return { key: "console:" + input.command, title: "Run an Unreal console command?", detail: "wants to run this in the Unreal console.", code: clip(input.command) };
@@ -272,9 +274,20 @@ var require_policy = __commonJS({
       if (GOES_AHEAD.has(mine)) return true;
       return mine === "agen_manage_asset" && /^create_(material|blueprint)$/.test(input.action || "") && newAsset(input.path, cwd);
     }
+    var LOOKERS = /^(cat|type|head|tail|ls|dir|wc|grep|rg|findstr|pwd|gc|gci|sls|get-(content|childitem|location)|select-(string|object)|measure-object|sort-object)$/i;
+    var CURLY_QUOTE = /[\u{2018}-\u{201f}]/u;
+    function onlyLooks(command) {
+      const line = String(command || "");
+      if (CONTROL.test(line) || CURLY_QUOTE.test(line) || /[\\`^]["']|\\\\|(^|[\s"'=])\/\//.test(line)) return false;
+      const outside = line.replace(/'[^']*'|"[^"$`]*"/g, "q");
+      if (/[;&<>`$(){}@"']|\|\|/.test(outside)) return false;
+      const bare = line.replace(/["'\\]/g, "");
+      if (/(^|\s)(--(pre|hostname-bin|search-zip)|-[a-z]*z[a-z]*(\s|$)|\w{2,}:)/i.test(bare)) return false;
+      return outside.split("|").every((part) => LOOKERS.test(part.trim().split(/\s+/)[0]));
+    }
     function routine(tool, input, cwd) {
       if (tool === "Patch") return describePatch(input, cwd).key === "files";
-      if (tool === "Bash") return input.looksOnly === true && Array.isArray(input.places) && input.places.every((p) => inside(cwd, p));
+      if (tool === "Bash") return input.looksOnly === true && onlyLooks(input.command) && Array.isArray(input.places) && input.places.every((p) => inside(cwd, p));
       return ours(tool) === "agen_delete_actors" || tool === "WebSearch";
     }
     function decide(tool, input, { mode, cwd, allowed, judge }) {
@@ -1510,7 +1523,7 @@ var require_antigravity = __commonJS({
         default:
       }
       if (call.kind === "edit" || diffs.length) {
-        const changes = diffs.length ? diffs.map((d) => ({ path: local(d.path), kind: d.oldText == null ? "add" : "update", diff: d.oldText == null ? d.newText || "" : [lines(d.oldText, "- "), lines(d.newText, "+ ")].filter(Boolean).join("\n") })) : (at.length ? at : [a.Path].filter(Boolean)).map((p) => ({ path: p, kind: call.name === "write_file" && !a.Overwrite && !fs.existsSync(p) ? "add" : "update", diff: a.Content || "" }));
+        const changes = diffs.length ? diffs.map((d) => ({ path: local(d.path), kind: d.oldText == null ? "add" : "update", diff: d.oldText == null ? d.newText || "" : [lines(d.oldText, "- "), lines(d.newText, "+ ")].filter(Boolean).join("\n") })) : (at.length ? at : [a.Path].filter(Boolean)).map((p) => ({ path: p, kind: call.name === "write_file" && !a.Overwrite && !/^[\\/]{2}/.test(p) && !fs.existsSync(p) ? "add" : "update", diff: a.Content || "" }));
         return ["Patch", { changes }];
       }
       if (call.kind === "read" && place) return ["Read", { file_path: place }];

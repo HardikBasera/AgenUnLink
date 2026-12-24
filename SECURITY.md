@@ -12,6 +12,8 @@ AgenUnLink lets an AI work in your editor. This is how it is kept in bounds.
   has to be confirmed and is off again after a restart. In the terminal, the rules of the AI's own program apply.
 - **C++ runs too.** Code that the AI writes for your project can be compiled into the open editor without another question. Read it before you
   approve it.
+- **Projects by others.** The AI's own settings in a project, such as hooks in its `.claude` folder, apply when a session starts there. As with
+  any Unreal project, whose plugins run when you open it: open only projects you trust.
 - **Passwords.** You sign in on the AI's or GitHub's own page. AgenUnLink never sees a password.
 - **What goes to the internet.** Your messages and what the AI reads go to the maker of the AI you chose, under its terms. Once a day AgenUnLink
   looks up the newest versions of the AI programs and of itself in public files; nothing about you or the project is sent. Installs come from the

@@ -48,7 +48,10 @@ const nameOf = (cwd, p) => path.basename(plain(p) ? path.resolve(cwd, p) : Strin
 /** Anything that is not a plain path counts as outside. */
 function inside(root, p) {
   if (!plain(p)) return false;
-  const rel = path.relative(real(root), real(path.resolve(root, p)));
+  // Judged by its text alone: Windows would sign in to the other computer as soon as anything looks at the path.
+  const at = path.resolve(root, p);
+  if (/^[\\/]{2}/.test(at) && path.parse(at).root.toLowerCase() !== path.parse(path.resolve(root)).root.toLowerCase()) return false;
+  const rel = path.relative(real(root), real(at));
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
 }
 
@@ -161,7 +164,7 @@ function describe(tool, input, cwd) {
   }
   if (mine === 'agen_manage_asset') {
     const verb = { move: 'Move', copy: 'Copy', delete: 'Delete' }[input.action] || 'Replace';
-    return { key: `${mine}:${input.action}`, title: `${verb} ${path.posix.basename(String(input.path || 'a file'))}?`, detail: "This changes files in your project. Ctrl+Z can't undo it.", code: clip([input.path, input.destination].filter(Boolean).join('\nto ')) };
+    return { key: `${mine}:${JSON.stringify([input.action, input.path, input.destination])}`, title: `${verb} ${path.posix.basename(String(input.path || 'a file'))}?`, detail: "This changes files in your project. Ctrl+Z can't undo it.", code: clip([input.path, input.destination].filter(Boolean).join('\nto ')) };
   }
   if (mine === 'agen_execute_code') return { key: 'code:' + input.code, title: 'Run code inside Unreal?', detail: 'wants to run this Python code in your editor.', code: clip(input.code) };
   if (mine === 'agen_execute_console_command') return { key: 'console:' + input.command, title: 'Run an Unreal console command?', detail: 'wants to run this in the Unreal console.', code: clip(input.command) };
@@ -227,13 +230,30 @@ function safe(tool, input, cwd) {
   return mine === 'agen_manage_asset' && /^create_(material|blueprint)$/.test(input.action || '') && newAsset(input.path, cwd);
 }
 
+const LOOKERS = /^(cat|type|head|tail|ls|dir|wc|grep|rg|findstr|pwd|gc|gci|sls|get-(content|childitem|location)|select-(string|object)|measure-object|sort-object)$/i;
+const CURLY_QUOTE = /[\u{2018}-\u{201f}]/u; // PowerShell takes them for quotes
+/**
+ * True for a PowerShell line that can only look. Codex's own summary of a command says what it is for, not what else it
+ * does: "rg --pre x.exe" counts as a search there. Whatever this cannot be sure of asks.
+ */
+function onlyLooks(command) {
+  const line = String(command || '');
+  // An escaped quote could end a text for the shell and not for us. Two slashes at the start of a word: another computer.
+  if (CONTROL.test(line) || CURLY_QUOTE.test(line) || /[\\`^]["']|\\\\|(^|[\s"'=])\/\//.test(line)) return false;
+  const outside = line.replace(/'[^']*'|"[^"$`]*"/g, 'q');
+  if (/[;&<>`$(){}@"']|\|\|/.test(outside)) return false;
+  const bare = line.replace(/["'\\]/g, '');
+  if (/(^|\s)(--(pre|hostname-bin|search-zip)|-[a-z]*z[a-z]*(\s|$)|\w{2,}:)/i.test(bare)) return false;
+  return outside.split('|').every((part) => LOOKERS.test(part.trim().split(/\s+/)[0]));
+}
+
 /**
  * "Approve for me" for a CLI that leaves the judging to us: ordinary edits inside the project, level edits Unreal can
  * undo, and commands that only look. Everything else still asks.
  */
 function routine(tool, input, cwd) {
   if (tool === 'Patch') return describePatch(input, cwd).key === 'files';
-  if (tool === 'Bash') return input.looksOnly === true && Array.isArray(input.places) && input.places.every((p) => inside(cwd, p));
+  if (tool === 'Bash') return input.looksOnly === true && onlyLooks(input.command) && Array.isArray(input.places) && input.places.every((p) => inside(cwd, p));
   return ours(tool) === 'agen_delete_actors' || tool === 'WebSearch';
 }
 

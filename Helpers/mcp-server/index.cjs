@@ -37112,7 +37112,7 @@ tools.push(...memoryTools);
 var PORT = defaultPort();
 var server = new McpServer({
   name: "agenunlink-unreal",
-  version: "0.1.0"
+  version: "0.1.1"
 });
 for (const tool of tools) {
   server.tool(tool.name, tool.description, tool.schema, async (args) => {

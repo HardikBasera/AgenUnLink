@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 (2026-12-24)
+
+Safer approvals in the chat:
+
+- A path on another computer now asks before anything looks at it. Before, Windows could already sign in to that computer.
+- "Approve for me" with ChatGPT let some commands through that look like a search but can start a program. They ask now.
+- "Allow for this chat" on moving, copying, replacing or deleting an asset now covers only that asset.
+
 ## 0.1.0 (2026-12-24)
 
 The first public version, for Unreal Engine 5.8 on Windows. It has the functions of Agen-Link 0.5.2 for Unity, in the form that suits Unreal.
