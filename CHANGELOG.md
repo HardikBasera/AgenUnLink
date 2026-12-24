@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 (2026-12-24)
+
+- "Approve for me" with ChatGPT now asks about every command that Codex wants approved. In 0.1.1 some commands that look like a
+  search still went ahead, also outside the project.
+
 ## 0.1.1 (2026-12-24)
 
 Safer approvals in the chat:

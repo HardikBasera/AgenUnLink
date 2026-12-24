@@ -274,20 +274,8 @@ var require_policy = __commonJS({
       if (GOES_AHEAD.has(mine)) return true;
       return mine === "agen_manage_asset" && /^create_(material|blueprint)$/.test(input.action || "") && newAsset(input.path, cwd);
     }
-    var LOOKERS = /^(cat|type|head|tail|ls|dir|wc|grep|rg|findstr|pwd|gc|gci|sls|get-(content|childitem|location)|select-(string|object)|measure-object|sort-object)$/i;
-    var CURLY_QUOTE = /[\u{2018}-\u{201f}]/u;
-    function onlyLooks(command) {
-      const line = String(command || "");
-      if (CONTROL.test(line) || CURLY_QUOTE.test(line) || /[\\`^]["']|\\\\|(^|[\s"'=])\/\//.test(line)) return false;
-      const outside = line.replace(/'[^']*'|"[^"$`]*"/g, "q");
-      if (/[;&<>`$(){}@"']|\|\|/.test(outside)) return false;
-      const bare = line.replace(/["'\\]/g, "");
-      if (/(^|\s)(--(pre|hostname-bin|search-zip)|-[a-z]*z[a-z]*(\s|$)|\w{2,}:)/i.test(bare)) return false;
-      return outside.split("|").every((part) => LOOKERS.test(part.trim().split(/\s+/)[0]));
-    }
     function routine(tool, input, cwd) {
       if (tool === "Patch") return describePatch(input, cwd).key === "files";
-      if (tool === "Bash") return input.looksOnly === true && onlyLooks(input.command) && Array.isArray(input.places) && input.places.every((p) => inside(cwd, p));
       return ours(tool) === "agen_delete_actors" || tool === "WebSearch";
     }
     function decide(tool, input, { mode, cwd, allowed, judge }) {
@@ -1235,7 +1223,6 @@ var require_rpc = __commonJS({
 // chat/codex.js
 var require_codex = __commonJS({
   "chat/codex.js"(exports2, module2) {
-    var path = require("node:path");
     var { RpcSession, CLIENT } = require_rpc();
     var { SERVER } = require_policy();
     function unwrap(command) {
@@ -1244,11 +1231,6 @@ var require_codex = __commonJS({
       return m[2] !== void 0 ? m[2].replace(/\\([^])/g, "$1") : m[1] !== void 0 ? m[1] : m[3];
     }
     var effortsOf = (m) => (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort).filter((e) => e !== "persistent");
-    var looksOnly = (actions) => Array.isArray(actions) && actions.length > 0 && actions.every((a) => ["read", "listFiles", "search"].includes(a.type));
-    function placesOf(actions, cwd) {
-      const at = (p) => cwd && p === p.trim() && !p.startsWith("~") ? path.resolve(cwd, p) : p;
-      return [cwd || ".", ...(actions || []).flatMap((a) => a.path != null ? [at(String(a.path))] : a.type === "read" ? [void 0] : [])];
-    }
     var patch = (changes) => ({ changes: (changes || []).map((c) => ({ path: c.path, to: (c.kind || {}).move_path || void 0, kind: (c.kind || {}).type, diff: c.diff })) });
     var CodexSession2 = class _CodexSession extends RpcSession {
       resetRun() {
@@ -1412,7 +1394,7 @@ var require_codex = __commonJS({
       static read(item) {
         switch (item.type) {
           case "commandExecution":
-            return ["Bash", { command: unwrap(item.command), looksOnly: looksOnly(item.commandActions), places: placesOf(item.commandActions, item.cwd) }];
+            return ["Bash", { command: unwrap(item.command) }];
           case "fileChange":
             return ["Patch", patch(item.changes)];
           case "mcpToolCall":
@@ -1460,7 +1442,7 @@ var require_codex = __commonJS({
       onAsked(method, p, m) {
         const decision = (d) => () => this.reply(m.id, { decision: d });
         if (method === "item/commandExecution/requestApproval") {
-          return this.askFor("Bash", { command: unwrap(p.command), looksOnly: p.kind === "command" && looksOnly(p.commandActions), places: placesOf(p.commandActions, p.cwd), description: p.reason || "" }, decision("accept"), decision("decline"), m.id);
+          return this.askFor("Bash", { command: unwrap(p.command), description: p.reason || "" }, decision("accept"), decision("decline"), m.id);
         }
         if (method === "item/fileChange/requestApproval") {
           const known = this.begun.get(p.itemId);

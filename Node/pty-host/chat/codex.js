@@ -1,6 +1,5 @@
 // Codex (ChatGPT), through `codex app-server`. Every edit, command and Unreal action is sent to us to decide
 // ("untrusted"); an approved one then runs in Codex's own sandbox, unless the user chose Full access.
-const path = require('node:path');
 const { RpcSession, CLIENT } = require('./rpc');
 const { SERVER } = require('./policy');
 
@@ -12,12 +11,6 @@ function unwrap(command) {
 }
 // "persistent" keeps going on long tasks by itself. On a Faster-Smarter slider it would look like the smartest choice.
 const effortsOf = (m) => (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort).filter((e) => e !== 'persistent');
-const looksOnly = (actions) => Array.isArray(actions) && actions.length > 0 && actions.every((a) => ['read', 'listFiles', 'search'].includes(a.type));
-/** Where a command looks. One that reads a file without saying which gives an undefined place, which is never inside the project. */
-function placesOf(actions, cwd) {
-  const at = (p) => (cwd && p === p.trim() && !p.startsWith('~') ? path.resolve(cwd, p) : p);
-  return [cwd || '.', ...(actions || []).flatMap((a) => (a.path != null ? [at(String(a.path))] : a.type === 'read' ? [undefined] : []))];
-}
 const patch = (changes) => ({ changes: (changes || []).map((c) => ({ path: c.path, to: (c.kind || {}).move_path || undefined, kind: (c.kind || {}).type, diff: c.diff })) });
 
 class CodexSession extends RpcSession {
@@ -154,7 +147,7 @@ class CodexSession extends RpcSession {
   /** @returns {[string, object]|null} the tool name and input the shared rules understand */
   static read(item) {
     switch (item.type) {
-      case 'commandExecution': return ['Bash', { command: unwrap(item.command), looksOnly: looksOnly(item.commandActions), places: placesOf(item.commandActions, item.cwd) }];
+      case 'commandExecution': return ['Bash', { command: unwrap(item.command) }];
       case 'fileChange': return ['Patch', patch(item.changes)];
       case 'mcpToolCall': return [`mcp__${item.server}__${item.tool}`, item.arguments || {}];
       case 'webSearch': return ['WebSearch', { query: item.query }];
@@ -191,7 +184,7 @@ class CodexSession extends RpcSession {
   onAsked(method, p, m) {
     const decision = (d) => () => this.reply(m.id, { decision: d });
     if (method === 'item/commandExecution/requestApproval') {
-      return this.askFor('Bash', { command: unwrap(p.command), looksOnly: p.kind === 'command' && looksOnly(p.commandActions), places: placesOf(p.commandActions, p.cwd), description: p.reason || '' }, decision('accept'), decision('decline'), m.id);
+      return this.askFor('Bash', { command: unwrap(p.command), description: p.reason || '' }, decision('accept'), decision('decline'), m.id);
     }
     if (method === 'item/fileChange/requestApproval') {
       const known = this.begun.get(p.itemId);
