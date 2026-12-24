@@ -20,23 +20,30 @@ It is the Unreal edition of [Agen-Link](https://github.com/HardikBasera/Agen-Lin
 
 You need **Windows 10 or 11** (64-bit), **Unreal Engine 5.8** and an account for one of the AIs. No Visual Studio, no Git.
 
-1. **Close Unreal.**
-2. Open **PowerShell** from the Start menu, paste this line and press Enter:
+1. **Open your project** in Unreal.
+2. **Paste this line** into the command box at the bottom of the Unreal window, where it says "Enter Console Command", and press Enter:
 
-   ```powershell
-   irm https://raw.githubusercontent.com/HardikBasera/AgenUnLink/main/install.ps1 | iex
+   ```text
+   py import urllib.request as u;import ssl;c=ssl.create_default_context();c.load_verify_locations("../../Content/Certificates/ThirdParty/cacert.pem");exec(u.build_opener(u.HTTPSHandler(context=c)).open("https://raw.githubusercontent.com/HardikBasera/AgenUnLink/main/install.py").read())
    ```
 
-3. **Choose your project** from the list, and answer **Y** to open it. The AgenUnLink tab opens by itself the first time.
+   <img src="docs/images/command-box.png" alt="The command box at the bottom of the Unreal window" width="620">
+
+3. After a few seconds **the AgenUnLink tab opens**, in the project you have open. No restart.
 
 The tab lists what is still missing, each with an **Install** button. After that, open it with the **AgenUnLink** button in the toolbar or
-**Window > AgenUnLink**. Repeat the line for each project where you want it; the programs are installed once per PC.
+**Window > AgenUnLink**. Do the same in each project where you want it; the programs are installed once per PC.
+
+The menu to the left of the box has to say **Cmd**. If nothing happens, **Output Log** beside it says why.
 
 <details>
 <summary>Other ways to install</summary>
 
-- **ZIP:** download it from the [latest release](https://github.com/HardikBasera/AgenUnLink/releases/latest), unpack it and double-click
-  `Install AgenUnLink.cmd`. Or copy the folder `AgenUnLink` into `<your project>\Plugins` yourself.
+- **ZIP:** download it from the [latest release](https://github.com/HardikBasera/AgenUnLink/releases/latest) and unpack it. In Unreal, choose
+  **Tools > Execute Python Script...** and pick `install.py` from it. With Unreal closed, double-click `Install AgenUnLink.cmd` and choose the
+  project from a list.
+- **PowerShell**, with Unreal closed: `irm https://raw.githubusercontent.com/HardikBasera/AgenUnLink/main/install.ps1 | iex`, then choose the
+  project from a list.
 - **From source**, for C++ projects with Visual Studio: clone this repository into `<your project>\Plugins\AgenUnLink` and build the project.
 </details>
 
@@ -99,7 +106,7 @@ The daily version check reads public files of these makers and of this repositor
 
 ## Troubleshooting
 
-- **"This project is open in Unreal"**: close the editor and run the installer again.
+- **"This project is open in Unreal"**: that way to install needs Unreal closed. Use the line for the command box, or close the editor.
 - **The chat stopped**: click **Restart**. The conversation is kept.
 - **An install failed**: click **Details** in the list to read why, or use the **Download page** button.
 - **An AI is installed but not found**: set its path in **Settings**.

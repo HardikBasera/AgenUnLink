@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3 (2026-12-24)
+
+- Install from inside Unreal: open your project, paste one line into the command box at the bottom, and the AgenUnLink tab opens. No restart, no
+  PowerShell, no choosing of a project.
+
 ## 0.1.2 (2026-12-24)
 
 - "Approve for me" with ChatGPT now asks about every command that Codex wants approved. In 0.1.1 some commands that look like a

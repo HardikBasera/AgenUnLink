@@ -8,7 +8,7 @@ const PORT = defaultPort();
 
 const server = new McpServer({
   name: "agenunlink-unreal",
-  version: "0.1.2",
+  version: "0.1.3",
 });
 
 for (const tool of tools) {

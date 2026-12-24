@@ -4,6 +4,7 @@
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "Setup/PluginUpdate.h"
+#include "ToolMenus.h"
 #include "Setup/VersionCheck.h"
 #include "UI/SSetupView.h"
 #include "Modules/ModuleInterface.h"
@@ -118,7 +119,7 @@ public:
 		AgenUnLink::FGraphStore::Get().Startup();
 		AgenUnLink::RegisterAgenUnLinkTab();
 		// After the editor has laid out its own windows.
-		EngineReadyHandle = FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this]
+		const auto EngineReady = [this]
 		{
 			AgenUnLink::OpenAgenUnLinkTabOnce();
 			if (GEditor != nullptr)
@@ -132,7 +133,18 @@ public:
 				Check(0.0f);
 				VersionTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(Check), 600.0f);
 			}
-		});
+		};
+		EngineReadyHandle = FCoreDelegates::OnFEngineLoopInitComplete.AddLambda(EngineReady);
+		if (GIsRunning)
+		{
+			// Installed into an open editor (install.py): that moment is over. Not inside the script, which has a progress window open.
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([EngineReady](float)
+			{
+				EngineReady();
+				UToolMenus::Get()->RefreshAllWidgets();   // the toolbar is there already, without the button
+				return false;
+			}));
+		}
 
 		IConsoleManager& Console = IConsoleManager::Get();
 		ConsoleCommands.Add(Console.RegisterConsoleCommand(TEXT("AgenUnLink.Open"),
