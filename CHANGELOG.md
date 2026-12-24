@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 (2026-12-24)
+
+- Ready for more Unreal versions: a release can hold one file for each, and the update button, the command box line and the PowerShell
+  installer take the one that fits. The update button only appears when there is a file for your Unreal version.
+- A project that you move to another Unreal version brings along the old plugin, which can't run there. The line now replaces it.
+
 ## 0.1.3 (2026-12-24)
 
 - Install from inside Unreal: open your project, paste one line into the command box at the bottom, and the AgenUnLink tab opens. No restart, no

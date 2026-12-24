@@ -1,4 +1,5 @@
 #include "Setup/PluginUpdate.h"
+#include "Setup/Versions.h"
 
 #include "AgenUnLinkLog.h"
 #include "AgenUnLinkPaths.h"
@@ -98,7 +99,7 @@ namespace AgenUnLink
 		Reason.Reset();
 		Now = EState::Loading;
 		Folder = Places.WorkDir / FGuid::NewGuid().ToString(EGuidFormats::Digits);
-		Job = Async(EAsyncExecution::Thread, [this, Spec = Script(Places.PluginDir / PluginUpdateScript, { TEXT("-Into"), PluginUpdateNative(Folder) }), Copy = Folder]
+		Job = Async(EAsyncExecution::Thread, [this, Spec = Script(Places.PluginDir / PluginUpdateScript, { TEXT("-Into"), PluginUpdateNative(Folder), TEXT("-Engine"), RunningEngine() }), Copy = Folder]
 		{
 			FString Error;
 			const TSharedPtr<FChildProcess> Process = FChildProcess::Start(Spec, Error);

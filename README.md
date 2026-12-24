@@ -52,6 +52,9 @@ The menu to the left of the box has to say **Cmd**. If nothing happens, **Output
 Once a day AgenUnLink looks for a newer version. A button beside the page tabs then says **Update to AgenUnLink ...**. Click it: the new version is
 downloaded, and installed when Unreal closes. It never updates without your click.
 
+**Moving to another Unreal version:** AgenUnLink needs a file made for each main version, such as 5.8. After you open the project in the new
+version, use the line from [Install](#install) again. It replaces the old plugin, or tells you when there is no file for that version yet.
+
 ## The pages
 
 **Chat.** Say what you want in your own words. Each reply ends with what it changed, and **Undo level changes** takes the level back. Paste or drop

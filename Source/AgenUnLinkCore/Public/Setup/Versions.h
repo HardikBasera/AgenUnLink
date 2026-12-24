@@ -35,6 +35,10 @@ namespace AgenUnLink
 	AGENUNLINKCORE_API FString VersionField(const FString& Json);
 	/** The version in GitHub's answer about the latest release, whose tag is "v1.2.3" or "1.2.3". */
 	AGENUNLINKCORE_API FString ReleaseVersion(const FString& Json);
+	/** The Unreal versions that the same release has a file for, such as "5.8" for "AgenUnLink-1.2.3-UE5.8.zip". */
+	AGENUNLINKCORE_API TArray<FString> ReleaseEngines(const FString& Json);
+	/** The Unreal version that is running, such as "5.8". Its fixes, 5.8.1 and so on, take the same files. */
+	AGENUNLINKCORE_API FString RunningEngine();
 
 	struct FCodexModel
 	{

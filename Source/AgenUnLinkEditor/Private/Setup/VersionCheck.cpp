@@ -28,7 +28,11 @@ namespace AgenUnLink
 			? TEXT("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_arm64.json")
 			: TEXT("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json");
 		const TCHAR* const VersionCheckOwn = TEXT("https://api.github.com/repos/HardikBasera/AgenUnLink/releases/latest");
-		const TCHAR* const VersionCheckOwnField = TEXT("agenunlink");
+		/** One field for each Unreal version: a release needs a file of its own for each, and one may still be missing. */
+		FString VersionCheckOwnField(const FString& Engine)
+		{
+			return TEXT("agenunlink ") + Engine;
+		}
 		constexpr int32 VersionCheckMaxBytes = 4 * 1024 * 1024;   // OpenAI's model list is about 0.7 MB
 
 		/** Changes whenever the file is replaced; empty when it is gone. */
@@ -251,7 +255,7 @@ namespace AgenUnLink
 		{
 			Entry.Value = CheckProgram(Entry.Key, Sources.Locate(Entry.Key), Entry.Value);
 		}
-		const FString Own = ReleaseVersion(Sources.Fetch(VersionCheckOwn, bQuit));
+		const FString OwnAnswer = Sources.Fetch(VersionCheckOwn, bQuit), Own = ReleaseVersion(OwnAnswer);
 		if (bQuit)
 		{
 			return;
@@ -259,7 +263,10 @@ namespace AgenUnLink
 		FScopeLock Guard(&Lock);
 		LookedAt = -1.0;
 		Load();
-		VersionCheckKeep(*Known, VersionCheckOwnField, Own);
+		for (const FString& Engine : ReleaseEngines(OwnAnswer))
+		{
+			VersionCheckKeep(*Known, *VersionCheckOwnField(Engine), Own);
+		}
 		for (const TPair<EProgram, TSharedPtr<FJsonObject>>& Entry : Entries)
 		{
 			Known->SetObjectField(ProgramKey(Entry.Key), Entry.Value);
@@ -274,7 +281,7 @@ namespace AgenUnLink
 	{
 		FScopeLock Guard(&Lock);
 		Load();
-		const FString Latest = VersionCheckText(Known, VersionCheckOwnField);
+		const FString Latest = VersionCheckText(Known, *VersionCheckOwnField(RunningEngine()));
 		const TOptional<FIntVector> Have = ParseVersion(Installed), Newest = ParseVersion(Latest);
 		return Have.IsSet() && Newest.IsSet() && CompareVersions(*Have, *Newest) < 0 ? Latest : FString();
 	}

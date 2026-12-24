@@ -1,4 +1,5 @@
 #include "Setup/Versions.h"
+#include "Misc/EngineVersion.h"
 #include "Dom/JsonObject.h"
 #include "Internationalization/Regex.h"
 #include "Serialization/JsonReader.h"
@@ -104,6 +105,30 @@ namespace AgenUnLink
 		FString Tag = VersionsString(VersionsJson(Json), TEXT("tag_name"));
 		Tag.RemoveFromStart(TEXT("v"));
 		return ExactVersion(Tag);
+	}
+
+	TArray<FString> ReleaseEngines(const FString& Json)
+	{
+		TArray<FString> Engines;
+		const TSharedPtr<FJsonObject> Root = VersionsJson(Json);
+		const TArray<TSharedPtr<FJsonValue>>* Files = nullptr;
+		if (Root.IsValid() && Root->TryGetArrayField(TEXT("assets"), Files))
+		{
+			for (const TSharedPtr<FJsonValue>& File : *Files)
+			{
+				FString Name = VersionsString(File->AsObject(), TEXT("name")), Engine;
+				if (Name.StartsWith(TEXT("AgenUnLink-")) && Name.RemoveFromEnd(TEXT(".zip")) && Name.Split(TEXT("-UE"), nullptr, &Engine, ESearchCase::CaseSensitive, ESearchDir::FromEnd))
+				{
+					Engines.Add(Engine);
+				}
+			}
+		}
+		return Engines;
+	}
+
+	FString RunningEngine()
+	{
+		return FString::Printf(TEXT("%d.%d"), FEngineVersion::Current().GetMajor(), FEngineVersion::Current().GetMinor());
 	}
 
 	TOptional<TArray<FCodexModel>> ReadCodexModels(const FString& Json)

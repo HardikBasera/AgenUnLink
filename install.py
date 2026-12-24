@@ -5,6 +5,7 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -21,6 +22,7 @@ def _agenunlink_install(release, here):
     folder = os.path.dirname(project)
     target = os.path.join(folder, 'Plugins', 'AgenUnLink')
     core = 'UnrealEditor-AgenUnLinkCore.dll'
+    engine = '.'.join(unreal.SystemLibrary.get_engine_version().split('.')[:2])
 
     def ask(text, kind=unreal.AppMsgType.OK):
         if not hasattr(unreal, 'EditorDialog'):   # its plugin is off in this project
@@ -38,11 +40,10 @@ def _agenunlink_install(release, here):
         return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'AgenUnLink'}), timeout=60, context=trusted).read()
 
     def fetch(into):
-        engine = '.'.join(unreal.SystemLibrary.get_engine_version().split('.')[:2])
         about = json.loads(get(release))
         asset = next((a for a in about['assets'] if a['name'].startswith('AgenUnLink-') and a['name'].endswith('-UE' + engine + '.zip')), None)
         if not asset:
-            raise RuntimeError('The newest release has no file for Unreal Engine ' + engine + '.')
+            raise RuntimeError('The newest release has no file for Unreal Engine ' + engine + ' yet.')
         data = get(asset['browser_download_url'])
         if asset['digest'] != 'sha256:' + hashlib.sha256(data).hexdigest():
             raise RuntimeError('The download is damaged: its checksum is not the one GitHub gives. Please try again.')
@@ -53,13 +54,24 @@ def _agenunlink_install(release, here):
         with zipfile.ZipFile(packed) as file:
             file.extractall(into)
 
+    def made_for(plugin):
+        # The Unreal version that a copy of the plugin was built for, such as 5.8.
+        try:
+            with open(os.path.join(plugin, 'AgenUnLink.uplugin'), encoding='utf-8-sig') as file:
+                found = re.search(r'"EngineVersion"\s*:\s*"(\d+\.\d+)', file.read())
+            return found.group(1) if found else ''
+        except OSError:
+            return ''
+
     if not project.lower().endswith('.uproject'):
         ask('Open your project first, then run this again.')
         return
     if ctypes.windll.kernel32.GetModuleHandleW(core):
         open_tab()
         return
-    if os.path.exists(target):
+    # A project that came from another Unreal version brings along the plugin of that version, which can't run here. A clone is its owner's.
+    outdated = made_for(target) not in ('', engine) and not any(os.path.exists(os.path.join(target, name)) for name in ('Node', '.git'))
+    if os.path.exists(target) and not outdated:
         ask('This project already has the folder Plugins\\AgenUnLink. Switch AgenUnLink on in Edit > Plugins, or delete the folder and run this again.')
         return
 
@@ -69,14 +81,22 @@ def _agenunlink_install(release, here):
             task.make_dialog(False)
             task.enter_progress_frame(1, 'Downloading AgenUnLink from GitHub...')
             source = os.path.join(here, 'AgenUnLink') if here else ''
-            if os.path.isfile(os.path.join(source, 'AgenUnLink.uplugin')):
+            if source and made_for(source) == engine:
                 shutil.copytree(source, os.path.join(work, 'AgenUnLink'))
             else:
                 fetch(work)
             task.enter_progress_frame(1, 'Copying it into your project...')
             os.makedirs(os.path.dirname(target), exist_ok=True)
             # In one step, so that a plugin is never there in part.
-            os.rename(os.path.join(work, 'AgenUnLink'), target)
+            old = os.path.join(work, 'old')
+            if outdated:
+                os.rename(target, old)
+            try:
+                os.rename(os.path.join(work, 'AgenUnLink'), target)
+            except OSError:
+                if outdated:
+                    os.rename(old, target)
+                raise
             task.enter_progress_frame(1, 'Starting it...')
             try:
                 load = ctypes.CDLL(os.path.join(target, 'Binaries', 'Win64', core)).AgenUnLinkLoadIntoEditor

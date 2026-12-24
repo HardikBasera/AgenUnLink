@@ -11,7 +11,8 @@ param(
     [string]$Into = '',         # only download and unpack, into this new folder
     [int]$WaitFor = 0,          # install after this process, the editor, has ended
     [string]$Editor = '',       # and start this editor again with the project
-    [string]$EditorSettings = (Join-Path $env:LOCALAPPDATA 'UnrealEngine\5.8\Saved\Config\WindowsEditor\EditorSettings.ini'),
+    [string]$Engine = '',       # the Unreal version, such as 5.8. Otherwise the one that the project names
+    [string]$EditorSettings = '',   # otherwise those of every Unreal version on this PC
     [string]$Release = 'https://api.github.com/repos/HardikBasera/AgenUnLink/releases/latest',
     [switch]$ListOnly
 )
@@ -22,10 +23,10 @@ $agenUnLinkCode = & {
     $ProgressPreference = 'SilentlyContinue'   # Windows PowerShell downloads many times slower with its progress bar
 
     # The projects the Unreal project browser knows, the last opened one first.
-    function Get-Projects([string]$ini) {
+    function Get-Projects {
+        $files = if ($EditorSettings) { $EditorSettings } else { @(Get-Item -Path (Join-Path $env:LOCALAPPDATA 'UnrealEngine\5.*\Saved\Config\WindowsEditor\EditorSettings.ini') -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
         $found = New-Object System.Collections.Specialized.OrderedDictionary ([StringComparer]::OrdinalIgnoreCase)
-        if (-not (Test-Path -LiteralPath $ini)) { return @() }
-        $lines = [IO.File]::ReadAllLines($ini)
+        $lines = @(foreach ($ini in $files) { if (Test-Path -LiteralPath $ini) { [IO.File]::ReadAllLines($ini) } })
         $recent = foreach ($line in $lines) {
             if ($line -match '^\+?RecentlyOpenedProjectFiles=\(ProjectName="([^"]+)"(?:,LastOpenTime=([0-9.\-]+))?') {
                 [pscustomobject]@{ File = $Matches[1]; Time = [string]$Matches[2] }
@@ -46,6 +47,33 @@ $agenUnLinkCode = & {
             }
         }
         return @($found.Keys)
+    }
+
+    # The Unreal version of a project, such as 5.8. Empty when it can't be told.
+    function Get-Engine([string]$file) {
+        if ($Engine) { return $Engine }
+        $id = if ([IO.File]::ReadAllText($file) -match '"EngineAssociation"\s*:\s*"([^"]+)"') { $Matches[1] } else { '' }
+        if ($id -match '^\d+\.\d+') { return $Matches[0] }
+        # An Unreal that somebody built from source has an id instead, and Windows knows its folder.
+        $root = if ($id) { (Get-ItemProperty -Path 'HKCU:\Software\Epic Games\Unreal Engine\Builds' -ErrorAction SilentlyContinue).$id }
+        $about = if ($root) { Join-Path $root 'Engine\Build\Build.version' }
+        if (-not $about -or -not (Test-Path -LiteralPath $about)) { return '' }
+        $about = [IO.File]::ReadAllText($about) | ConvertFrom-Json
+        return "$($about.MajorVersion).$($about.MinorVersion)"
+    }
+
+    # The Unreal version that a copy of the plugin was built for.
+    function Get-PluginEngine([string]$folder) {
+        $about = Join-Path $folder 'AgenUnLink.uplugin'
+        if ((Test-Path -LiteralPath $about) -and [IO.File]::ReadAllText($about) -match '"EngineVersion"\s*:\s*"(\d+\.\d+)') { return $Matches[1] }
+        return ''
+    }
+
+    # Unreal switches off a plugin of another version in the project's file. The new one would stay off.
+    function Enable-Plugin([string]$file) {
+        $text = [IO.File]::ReadAllText($file)
+        $new = $text -replace '("Name"\s*:\s*"AgenUnLink"\s*,\s*"Enabled"\s*:\s*)false', '${1}true'
+        if ($new -cne $text) { [IO.File]::WriteAllText($file, $new) }
     }
 
     function Test-ProjectOpen([string]$file) {
@@ -93,12 +121,13 @@ $agenUnLinkCode = & {
     }
 
     # .NET instead of Expand-Archive and Get-FileHash: those are missing when PowerShell 7 started this Windows PowerShell.
-    function Get-Release([string]$folder) {
+    function Get-Release([string]$folder, [string]$engine) {
+        if (-not $engine) { throw "It isn't clear which Unreal version this project uses. Open it in Unreal and use the line for the command box." }
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $headers = @{ 'User-Agent' = 'AgenUnLink' }
         try { $about = Invoke-RestMethod -UseBasicParsing -Uri $Release -Headers $headers } catch { throw "GitHub could not be asked for the newest version. $($_.Exception.Message)" }
-        $asset = @($about.assets | Where-Object { $_.name -like 'AgenUnLink-*-UE5.8.zip' })[0]
-        if (-not $asset) { throw 'The newest release has no file for Unreal Engine 5.8.' }
+        $asset = @($about.assets | Where-Object { $_.name -like "AgenUnLink-*-UE$engine.zip" })[0]
+        if (-not $asset) { throw "The newest release has no file for Unreal Engine $engine yet." }
         New-Item -ItemType Directory -Force -Path $folder | Out-Null
         $zip = Join-Path $folder 'download.zip'
         Write-Host "  Downloading AgenUnLink $($about.tag_name) from GitHub..."
@@ -116,21 +145,21 @@ $agenUnLinkCode = & {
         if (-not (Test-Path -LiteralPath (Join-Path $folder 'AgenUnLink\AgenUnLink.uplugin'))) { throw 'The downloaded file does not hold the plugin.' }
     }
 
-    if ($ListOnly) { Get-Projects $EditorSettings | ForEach-Object { Write-Host $_ }; return 0 }
+    if ($ListOnly) { Get-Projects | ForEach-Object { Write-Host $_ }; return 0 }
     $ask = -not $Project -and -not $Into
     $temp = $null
     $problem = $null
     $code = 0
     try {
         if ($Into) {
-            Get-Release $Into
+            Get-Release $Into $Engine
             return 0
         }
         if ($ask) {
             Write-Host ''
-            Write-Host '  AgenUnLink for Unreal Engine 5.8'
+            Write-Host '  AgenUnLink for Unreal Engine'
             Write-Host ''
-            $projects = @(Get-Projects $EditorSettings | Select-Object -First 20)
+            $projects = @(Get-Projects | Select-Object -First 20)
             if ($projects.Count -gt 0) { Write-Host '  Into which project?'; Write-Host '' }
             for ($i = 0; $i -lt $projects.Count; $i++) { Write-Host ('  {0,2}  {1}' -f ($i + 1), $projects[$i]) }
             Write-Host '   B  Browse for another project'
@@ -160,12 +189,15 @@ $agenUnLinkCode = & {
         # Before the download, so that nobody waits for nothing.
         if (Test-ProjectOpen $Project) { throw 'This project is open in Unreal. Close it, then try again.' }
         $source = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'AgenUnLink' } else { '' }
-        if (-not $source -or -not (Test-Path -LiteralPath (Join-Path $source 'AgenUnLink.uplugin'))) {
+        $wanted = Get-Engine $Project
+        $beside = if ($source) { Get-PluginEngine $source }
+        if (-not $source -or -not (Test-Path -LiteralPath (Join-Path $source 'AgenUnLink.uplugin')) -or ($wanted -and $beside -and $beside -ne $wanted)) {
             $temp = Join-Path ([IO.Path]::GetTempPath()) ('AgenUnLink-' + [Guid]::NewGuid().ToString('N'))
-            Get-Release $temp
+            Get-Release $temp $wanted
             $source = Join-Path $temp 'AgenUnLink'
         }
         $target = Install-Plugin $Project $source
+        Enable-Plugin $Project
         Write-Host ''
         Write-Host "  Installed: $target"
         Write-Host '  In Unreal, the AgenUnLink tab opens by itself the first time. Later: the AgenUnLink button in the toolbar.'
