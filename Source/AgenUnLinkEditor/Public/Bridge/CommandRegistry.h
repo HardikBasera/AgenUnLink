@@ -144,6 +144,8 @@ private:
 	FString MakePingResponse(const FString& Id) const;
 
 	FAgenGameThreadQueue& Queue;
+	/** AgenUnLink::ProjectRoot(), for ping, which is answered on any thread. */
+	const FString ProjectFolder;
 
 	mutable FCriticalSection EntriesLock;
 

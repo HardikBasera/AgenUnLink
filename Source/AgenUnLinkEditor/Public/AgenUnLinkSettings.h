@@ -13,7 +13,6 @@ namespace AgenUnLink::SettingsDefaults
 	inline constexpr const TCHAR* CliProviderId = TEXT("claude");
 	inline constexpr int32 TerminalFontSize = 13;
 	inline constexpr int32 BridgePort = 6578;
-	inline constexpr const TCHAR* McpServerPathOverride = TEXT("");
 	inline constexpr const TCHAR* ClaudePathOverride = TEXT("");
 	inline constexpr const TCHAR* AntigravityPathOverride = TEXT("");
 	inline constexpr const TCHAR* CodexPathOverride = TEXT("");
@@ -22,6 +21,7 @@ namespace AgenUnLink::SettingsDefaults
 	inline constexpr const TCHAR* GitHubRepo = TEXT("");
 	inline constexpr const TCHAR* GitHubBranch = TEXT("main");
 	inline constexpr int32 SelectedTab = 0;
+	inline constexpr bool bOpenedOnce = false;
 }
 
 UCLASS(config=EditorPerProjectUserSettings, meta=(DisplayName="AgenUnLink"))
@@ -38,9 +38,6 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category="AgenUnLink", meta=(ClampMin=1, ClampMax=65535))
 	int32 BridgePort = AgenUnLink::SettingsDefaults::BridgePort;
-
-	UPROPERTY(config, EditAnywhere, Category="AgenUnLink")
-	FString McpServerPathOverride = AgenUnLink::SettingsDefaults::McpServerPathOverride;
 
 	UPROPERTY(config, EditAnywhere, Category="AgenUnLink")
 	FString ClaudePathOverride = AgenUnLink::SettingsDefaults::ClaudePathOverride;
@@ -65,6 +62,10 @@ public:
 
 	UPROPERTY(config)
 	int32 SelectedTab = AgenUnLink::SettingsDefaults::SelectedTab;
+
+	/** The tab has opened by itself in this project. */
+	UPROPERTY(config)
+	bool bOpenedOnce = AgenUnLink::SettingsDefaults::bOpenedOnce;
 
 	static UAgenUnLinkSettings* Get();
 

@@ -1,14 +1,18 @@
 const { encode, Decoder, T } = require('./protocol');
 
-const SECRET_KEYS = ['UBPTY_TOKEN', 'UBPTY_ARGS', 'UBPTY_CMD', 'UBPTY_CWD', 'UBPTY_PARENT_PID',
-  'UBPTY_COLS', 'UBPTY_ROWS', 'AGEN_UNLINK_TOKEN'];
+/** The host's own settings and the bridge token. Windows ignores case in the names of variables. */
+const isHostSecret = (name) => /^(UBPTY_.*|AGEN_UNLINK_TOKEN)$/i.test(name);
 const MAX_PREAUTH_BYTES = 4096;
+
+/** Removes the host's settings and secrets from `env` itself. */
+function removeSecrets(env) {
+  for (const name of Object.keys(env)) if (isHostSecret(name)) delete env[name];
+  return env;
+}
 
 /** Child environment: parent env with TERM set and host secrets removed. */
 function scrubEnv(env) {
-  const out = { ...env, TERM: 'xterm-256color' };
-  for (const k of SECRET_KEYS) delete out[k];
-  return out;
+  return removeSecrets({ ...env, TERM: 'xterm-256color' });
 }
 
 /** Parse a RESIZE payload -> {cols, rows} clamped, or null if malformed. */
@@ -65,4 +69,4 @@ function handleConnection(sock, ctx) {
   sock.on('error', () => {});
 }
 
-module.exports = { scrubEnv, parseResize, handleConnection, MAX_PREAUTH_BYTES };
+module.exports = { removeSecrets, scrubEnv, parseResize, handleConnection, MAX_PREAUTH_BYTES };

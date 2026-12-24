@@ -63,8 +63,10 @@ namespace AgenUnLink
 		~FTerminalSession();
 		UE_NONCOPYABLE(FTerminalSession);
 
-		/** Starts the CLI chosen in Settings on a clean screen. Does nothing while one is starting or connected. */
-		void Start(TArray<FString> ExtraArgs = {});
+		/** Starts a CLI on a clean screen; without InProviderId, the one chosen in Settings. Does nothing while one is starting or connected. */
+		void Start(TArray<FString> ExtraArgs = {}, const FString& InProviderId = FString());
+		/** Ends what runs and starts this CLI with the arguments that reopen a conversation (HistoryResumeArgs). The choice in Settings stays. */
+		void Resume(const FString& InProviderId, TArray<FString> ResumeArgs);
 		/** Ends the CLI, or the attempt to start it. The screen keeps its content. */
 		void Stop();
 		void Restart();
@@ -82,6 +84,9 @@ namespace AgenUnLink
 		const TArray<FPrereqIssue>& Issues() const { return LastIssues; }
 		/** The CLI of the latest Start(). */
 		const FString& ProviderId() const { return CurrentProviderId; }
+
+		/** Whether the program has printed in the last few seconds. */
+		bool IsPrinting() const { return CurrentState == ETerminalState::Connected && FPlatformTime::Seconds() - LastOutput < 3.0; }
 
 		FScreenBuffer& Screen() { return *Buffer; }
 		const FTerminalModes& Modes() const { return Parser->Modes(); }
@@ -111,6 +116,7 @@ namespace AgenUnLink
 		/** Launches that have not been collected; all but the last one are abandoned. */
 		TArray<FPending> Pending;
 		ETerminalState CurrentState = ETerminalState::Idle;
+		double LastOutput = -1000.0;
 		int32 LastExitCode = 0;
 		FString LastError;
 		FString LastMcpProblem;

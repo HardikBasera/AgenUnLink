@@ -11,21 +11,20 @@
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
-#include "Process/ChildProcess.h"
 #include "Terminal/PtyHost.h"
 
 namespace AgenUnLink
 {
 	namespace
 	{
-		FTerminalLaunchRequest TermSessionMakeRequest(const TArray<FString>& ExtraArgs, const FScreenBuffer& Screen)
+		FTerminalLaunchRequest TermSessionMakeRequest(const FString& ProviderId, const TArray<FString>& ExtraArgs, const FScreenBuffer& Screen)
 		{
 			const UAgenUnLinkSettings& Settings = *UAgenUnLinkSettings::Get();
 			FTerminalLaunchRequest Request;
-			Request.ProviderId = CliProviderOrDefault(Settings.CliProviderId).Id;
+			Request.ProviderId = CliProviderOrDefault(ProviderId.IsEmpty() ? Settings.CliProviderId : ProviderId).Id;
 			Request.PathOverride = Settings.PathOverrideOf(Request.ProviderId);
-			Request.PtyHostDir = PluginDir() / TEXT("Node/pty-host");
-			Request.McpServerJs = Settings.McpServerPathOverride.IsEmpty() ? DefaultMcpServerJs() : Settings.McpServerPathOverride;
+			Request.PtyHostDir = DefaultPtyHostDir();
+			Request.McpServerJs = DefaultMcpServerJs();
 			Request.ProjectRoot = ProjectRoot();
 			Request.DataDir = ProjectDataDir();
 			Request.BridgePort = FAgenBridgeServer::Get().Port();
@@ -43,23 +42,12 @@ namespace AgenUnLink
 	{
 		const FCliProviderInfo& Provider = CliProviderOrDefault(Request.ProviderId);
 		FPrereqInputs Inputs;
-		OutNodeExe = ResolveNodeExe();
-		Inputs.bNodeFound = !OutNodeExe.IsEmpty();
-		if (Inputs.bNodeFound)
-		{
-			FChildProcessSpec Spec;
-			Spec.Exe = OutNodeExe;
-			Spec.Args = { TEXT("--version") };
-			FString Error;
-			const TSharedPtr<FChildProcess> Process = FChildProcess::Start(Spec, Error);
-			if (Process.IsValid() && Process->WaitForExit(10000).IsSet())
-			{
-				Inputs.NodeVersionOutput = Process->Output();
-			}
-		}
-		Inputs.bPtyHostEntryExists = FPaths::FileExists(Request.PtyHostDir / TEXT("index.js"));
-		Inputs.bNodePtyInstalled = FPaths::FileExists(Request.PtyHostDir / TEXT("node_modules/node-pty/package.json"));
-		Inputs.bMcpServerBuilt = FPaths::FileExists(Request.McpServerJs);
+		const FNodeProgram Node = FindNode();
+		OutNodeExe = Node.Exe;
+		Inputs.bNodeFound = !Node.Exe.IsEmpty();
+		Inputs.NodeVersionOutput = Node.VersionOutput;
+		Inputs.bPtyHostComplete = IsPtyHostComplete(Request.PtyHostDir);
+		Inputs.bMcpServerExists = FPaths::FileExists(Request.McpServerJs);
 		OutCliExe = ResolveCliExe(Provider.Id, Request.PathOverride, Inputs.CliNotFoundMessage);
 		Inputs.bCliFound = !OutCliExe.IsEmpty();
 		Inputs.CliDisplayName = Provider.DisplayName;
@@ -147,7 +135,7 @@ namespace AgenUnLink
 		OnChanged.Broadcast();
 	}
 
-	void FTerminalSession::Start(TArray<FString> ExtraArgs)
+	void FTerminalSession::Start(TArray<FString> ExtraArgs, const FString& InProviderId)
 	{
 		if (CurrentState == ETerminalState::Starting || CurrentState == ETerminalState::Connected)
 		{
@@ -160,7 +148,7 @@ namespace AgenUnLink
 		LastIssues.Reset();
 		ResetScreen(Buffer->Cols(), Buffer->Rows());
 
-		const FTerminalLaunchRequest Request = TermSessionMakeRequest(ExtraArgs, *Buffer);
+		const FTerminalLaunchRequest Request = TermSessionMakeRequest(InProviderId, ExtraArgs, *Buffer);
 		CurrentProviderId = Request.ProviderId;
 		FPending& Launching = Pending.AddDefaulted_GetRef();
 		Launching.Result = Async(EAsyncExecution::Thread, [Run = Launch, Request] { return Run(Request); });
@@ -190,6 +178,12 @@ namespace AgenUnLink
 	{
 		Stop();
 		Start();
+	}
+
+	void FTerminalSession::Resume(const FString& InProviderId, TArray<FString> ResumeArgs)
+	{
+		Stop();
+		Start(MoveTemp(ResumeArgs), InProviderId);
 	}
 
 	void FTerminalSession::Shutdown()
@@ -248,10 +242,13 @@ namespace AgenUnLink
 			case ETermEvent::Output:
 				Parser->Feed(Event.Bytes);
 				bScreenChanged = true;
+				LastOutput = FPlatformTime::Seconds();
 				break;
 			case ETermEvent::Exit:
 				LastExitCode = Event.ExitCode;
 				SetState(ETerminalState::Exited);
+				break;
+			case ETermEvent::Message:   // only the chat helper sends these
 				break;
 			case ETermEvent::Disconnected:
 				if (CurrentState != ETerminalState::Exited)

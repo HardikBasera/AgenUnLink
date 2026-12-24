@@ -9,18 +9,15 @@ namespace AgenUnLink
 
 		const TCHAR* const PrereqNodeMissingMessage = TEXT("Node.js was not found. AgenUnLink needs Node.js 20 or newer to run the terminal host and the MCP server.");
 		const TCHAR* const PrereqNodeUnreadableMessage = TEXT("The Node.js version could not be read. AgenUnLink needs Node.js 20 or newer.");
-		const TCHAR* const PrereqNodeFixHint = TEXT("Install Node.js 20 or newer from https://nodejs.org, then restart the editor.");
+		const TCHAR* const PrereqNodeFixHint = TEXT("Open Window \u25B8 AgenUnLink Setup and install Node.js, then start the session again.");
 
-		const TCHAR* const PrereqPtyEntryMissingMessage = TEXT("pty-host not found: Node\\pty-host\\index.js is missing from the AgenUnLink plugin folder.");
-		const TCHAR* const PrereqPtyEntryMissingFixHint = TEXT("Restore the Node\\pty-host folder from the AgenUnLink plugin package, then run Install\\setup.cmd in the AgenUnLink plugin folder.");
-		const TCHAR* const PrereqNodePtyMissingMessage = TEXT("pty-host is not installed: the node-pty package is missing.");
-		const TCHAR* const PrereqNodePtyMissingFixHint = TEXT("Run Install\\setup.cmd in the AgenUnLink plugin folder (installs node-pty), then start the session again.");
+		const TCHAR* const PrereqPtyMissingMessage = TEXT("The terminal helper is missing: Helpers\\pty-host in the AgenUnLink plugin folder is not complete.");
 
-		const TCHAR* const PrereqMcpNotBuiltMessage = TEXT("Unreal tools NOT loaded: the MCP server build (Node\\mcp-server\\build\\index.js) was not found. Without it the CLI has no agen_* tools and cannot see or edit the editor.");
-		const TCHAR* const PrereqMcpNotBuiltFixHint = TEXT("Run Install\\setup.cmd in the AgenUnLink plugin folder (or npm install and npm run build in Node\\mcp-server), or set the MCP server path in AgenUnLink \u25B8 Settings, then start the session again.");
+		const TCHAR* const PrereqMcpMissingMessage = TEXT("Unreal tools NOT loaded: Helpers\\mcp-server\\index.cjs is missing from the AgenUnLink plugin folder. Without it the CLI has no agen_* tools and cannot see or edit the editor.");
+		const TCHAR* const PrereqHelperFixHint = TEXT("Install the AgenUnLink plugin again, then start the session again.");
 
 		const TCHAR* const PrereqCliUnnamedMessage = TEXT("Could not find the selected CLI.");
-		const TCHAR* const PrereqCliUnnamedFixHint = TEXT("Install the selected CLI, or set its path in AgenUnLink \u25B8 Settings, then start the session again.");
+		const TCHAR* const PrereqCliFixHint = TEXT("If it is installed already, set its path in AgenUnLink \u25B8 Settings. Then start the session again.");
 
 		/** Longest digit run accepted as a major version; a longer run is not a version. */
 		constexpr int32 PrereqMaxMajorDigits = 4;
@@ -100,18 +97,14 @@ namespace AgenUnLink
 			}
 		}
 
-		if (!Inputs.bPtyHostEntryExists)
+		if (!Inputs.bPtyHostComplete)
 		{
-			PrereqAddIssue(Issues, PrereqId::PtyHostNotInstalled, PrereqPtyEntryMissingMessage, PrereqPtyEntryMissingFixHint);
-		}
-		else if (!Inputs.bNodePtyInstalled)
-		{
-			PrereqAddIssue(Issues, PrereqId::PtyHostNotInstalled, PrereqNodePtyMissingMessage, PrereqNodePtyMissingFixHint);
+			PrereqAddIssue(Issues, PrereqId::PtyHostNotInstalled, PrereqPtyMissingMessage, PrereqHelperFixHint);
 		}
 
-		if (!Inputs.bMcpServerBuilt)
+		if (!Inputs.bMcpServerExists)
 		{
-			PrereqAddIssue(Issues, PrereqId::McpNotBuilt, PrereqMcpNotBuiltMessage, PrereqMcpNotBuiltFixHint);
+			PrereqAddIssue(Issues, PrereqId::McpNotBuilt, PrereqMcpMissingMessage, PrereqHelperFixHint);
 		}
 
 		if (!Inputs.bCliFound)
@@ -134,10 +127,7 @@ namespace AgenUnLink
 				Message = PrereqCliUnnamedMessage;
 			}
 
-			PrereqAddIssue(Issues, PrereqId::CliNotFound, MoveTemp(Message),
-				Name.IsEmpty()
-					? FString(PrereqCliUnnamedFixHint)
-					: FString::Printf(TEXT("Install the %s CLI, or set its path in AgenUnLink \u25B8 Settings, then start the session again."), *Name));
+			PrereqAddIssue(Issues, PrereqId::CliNotFound, MoveTemp(Message), PrereqCliFixHint);
 		}
 
 		return Issues;

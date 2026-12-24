@@ -1,4 +1,5 @@
 #include "Ops/OpsCommon.h"
+#include "Chat/ChatUndo.h"
 #include "Components/SceneComponent.h"
 #include "Editor.h"
 #include "Engine/Level.h"
@@ -62,6 +63,17 @@ namespace AgenUnLink
 		Registry.Register(TEXT("capture_screenshot"), &Ops::CaptureScreenshot);
 		Registry.Register(TEXT("run_tests"), &Ops::RunTests);
 		Registry.Register(TEXT("execute_code"), &Ops::ExecuteCode, ExecuteCodeBudgetMs);
+		Registry.Register(TEXT("audit_level"), &Ops::AuditLevel);
+		Registry.Register(TEXT("audit_assets"), &Ops::AuditAssets);
+		Registry.Register(TEXT("apply_fixes"), &Ops::ApplyFixes, ApplyFixesBudgetMs);
+		Registry.Register(TEXT("perf_start"), &Ops::PerfStart);
+		Registry.Register(TEXT("perf_status"), &Ops::PerfStatus);
+		Registry.Register(TEXT("perf_report"), &Ops::PerfReport);
+		Registry.Register(TEXT("graph_build"), &Ops::GraphBuild);
+		Registry.Register(TEXT("graph_status"), &Ops::GraphStatus);
+		Registry.Register(TEXT("graph_query"), &Ops::GraphQuery);
+		Registry.Register(TEXT("graph_systems"), &Ops::GraphSystems);
+		Registry.Register(TEXT("graph_name_systems"), &Ops::GraphNameSystems);
 	}
 
 	UWorld* EditorWorld()
@@ -118,6 +130,7 @@ namespace AgenUnLink
 	FAgenEditScope::FAgenEditScope(const TCHAR* Label)
 		: Transaction(MakeUnique<FScopedTransaction>(FText::FromString(Label)))
 	{
+		FChatUndo::Get().NoteToolTransaction();
 	}
 
 	FAgenEditScope::~FAgenEditScope()

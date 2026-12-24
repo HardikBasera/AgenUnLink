@@ -15,6 +15,9 @@ namespace AgenUnLink
 	/** True when Branch is safe to pass to git as a branch name (Behaviour A2). Pure. */
 	AGENUNLINKCORE_API bool IsValidBranchName(const FString& Branch);
 
+	/** Text as a repository name: everything GitHub does not take becomes a dash. Pure. */
+	AGENUNLINKCORE_API FString SanitizeRepoName(const FString& Text);
+
 	/** The text git receives after `commit -m` (Behaviour A3). Never empty. Pure. */
 	AGENUNLINKCORE_API FString NormalizeCommitMessage(const FString& Message);
 

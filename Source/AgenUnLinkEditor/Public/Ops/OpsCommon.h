@@ -116,6 +116,17 @@ namespace AgenUnLink
 		FAgenResult CaptureScreenshot(const FJsonObject& Params);
 		FAgenResult RunTests(const FJsonObject& Params);
 		FAgenResult ExecuteCode(const FJsonObject& Params);
+		FAgenResult AuditLevel(const FJsonObject& Params);
+		FAgenResult AuditAssets(const FJsonObject& Params);
+		FAgenResult ApplyFixes(const FJsonObject& Params);
+		FAgenResult PerfStart(const FJsonObject& Params);
+		FAgenResult PerfStatus(const FJsonObject& Params);
+		FAgenResult PerfReport(const FJsonObject& Params);
+		FAgenResult GraphBuild(const FJsonObject& Params);
+		FAgenResult GraphStatus(const FJsonObject& Params);
+		FAgenResult GraphQuery(const FJsonObject& Params);
+		FAgenResult GraphSystems(const FJsonObject& Params);
+		FAgenResult GraphNameSystems(const FJsonObject& Params);
 
 		/** The answer while code execution is switched off; empty when it is on. */
 		FString CodeExecutionDisabledError();

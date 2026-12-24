@@ -38,9 +38,9 @@ namespace AgenUnLink
 
 	/**
 	 * New content for Antigravity's mcp_config.json: ExistingJsonText with mcpServers["agenunlink"] set, every other
-	 * key and server kept. Indented, no trailing newline. Blank, unparsable, non-object or too deeply nested existing text is
-	 * replaced by a fresh object. bOutExistingDiscarded (optional) is set to true only when non-blank existing text could not
-	 * be kept, so the caller can keep a backup; false otherwise. Returns an empty string (write nothing) when
+	 * key and server kept. Indented, no trailing newline. Blank, unparsable, non-object or too deeply nested existing text, and
+	 * text whose mcpServers is neither an object nor null, is replaced by a fresh object. bOutExistingDiscarded (optional) is set to true only when non-blank existing text could not
+	 * be kept, so the caller can leave the file alone; false otherwise. Returns an empty string (write nothing) when
 	 * Info.McpServerJs is empty. Pure, any thread, never fails.
 	 */
 	AGENUNLINKCORE_API FString MergeAntigravityMcpConfig(const FString& ExistingJsonText, const FMcpLaunchInfo& Info, bool* bOutExistingDiscarded = nullptr);
@@ -53,6 +53,8 @@ namespace AgenUnLink
 
 	/** Steering for a CLI connected to the editor: one line, no double quotes. For BuildClaudeArgs and BuildCodexArgs. */
 	AGENUNLINKCORE_API const FString& AgentSystemPrompt();
+	/** The same for the Chat view, whose user may be new to Unreal. */
+	AGENUNLINKCORE_API const FString& ChatSystemPrompt();
 
 	/** Value of the UBPTY_ARGS environment variable: a compact JSON array of strings that JSON.parse turns back into Args. */
 	AGENUNLINKCORE_API FString SerializeArgvJson(TConstArrayView<FString> Args);

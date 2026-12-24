@@ -1,3 +1,11 @@
+#include "Analysis/PerfRecorder.h"
+#include "GitHub/GitHubModel.h"
+#include "Containers/Ticker.h"
+#include "Misc/App.h"
+#include "Modules/ModuleManager.h"
+#include "Setup/PluginUpdate.h"
+#include "Setup/VersionCheck.h"
+#include "UI/SSetupView.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "AgenUnLinkLog.h"
@@ -16,10 +24,15 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Neuron/GraphStore.h"
 #include "Containers/Ticker.h"
 #include "Cli/CliLauncher.h"
+#include "Setup/SetupState.h"
+#include "Chat/ChatSession.h"
+#include "Chat/ChatUpdate.h"
 #include "Terminal/TerminalSession.h"
 #include "UI/SAgenUnLinkWindow.h"
+#include "Editor.h"
 
 namespace
 {
@@ -32,7 +45,7 @@ namespace
 			UE_LOG(LogAgenUnLink, Error, TEXT("The bridge is not listening, so there is no MCP config."));
 			return false;
 		}
-		OutJson = AgenUnLink::BuildMcpClientConfigJson(AgenUnLink::DefaultMcpServerJs(), Server.Port(), Server.Token(), AgenUnLink::ProjectRoot(), TEXT("claude"));
+		OutJson = AgenUnLink::BuildMcpClientConfigJson(AgenUnLink::ResolveNodeExe(), AgenUnLink::DefaultMcpServerJs(), Server.Port(), Server.Token(), AgenUnLink::ProjectRoot(), TEXT("claude"));
 		return true;
 	}
 
@@ -72,6 +85,16 @@ namespace
 	}
 }
 
+/**
+ * In the background the editor runs at three frames a second. That is too slow for an AI that works in it while the user
+ * is in another program: every tool call waits for a frame.
+ */
+static bool AgenNeedsFullSpeed()
+{
+	using namespace AgenUnLink;
+	return FAgenBridgeServer::Get().IsInUse() || FTerminalSession::Get().IsPrinting() || FChatSession::Get().Model().IsBusy();
+}
+
 class FAgenUnLinkEditorModule : public IModuleInterface
 {
 public:
@@ -79,6 +102,7 @@ public:
 	{
 		// Registered even when no bridge listens: the automation tests call the tools directly.
 		AgenUnLink::RegisterOps();
+		AgenUnLink::FPerfRecorder::Get().Startup();
 		// Not in commandlets, on build machines or in unattended runs: no listener and no per-frame work there.
 		if (!AgenUnLink::ShouldRunEditorServices())
 		{
@@ -91,12 +115,35 @@ public:
 		AgenUnLink::RestartBridge();
 		EnginePreExitHandle = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FAgenUnLinkEditorModule::StopServices);
 
+		AgenUnLink::FGraphStore::Get().Startup();
 		AgenUnLink::RegisterAgenUnLinkTab();
+		// After the editor has laid out its own windows.
+		EngineReadyHandle = FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this]
+		{
+			AgenUnLink::OpenAgenUnLinkTabOnce();
+			if (GEditor != nullptr)
+			{
+				FullSpeedHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(UEditorEngine::FShouldDisableCPUThrottling::CreateStatic(&AgenNeedsFullSpeed)).GetHandle();
+			}
+			if (!FApp::IsUnattended() && FModuleManager::Get().LoadModule(TEXT("HTTP")) != nullptr)
+			{
+				// Once a day; asked often, for editors that stay open.
+				const auto Check = [](float) { AgenUnLink::FVersionCheck::Get().RunIfDue(AgenUnLink::SSetupView::PathOverrides()); return true; };
+				Check(0.0f);
+				VersionTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(Check), 600.0f);
+			}
+		});
 
 		IConsoleManager& Console = IConsoleManager::Get();
 		ConsoleCommands.Add(Console.RegisterConsoleCommand(TEXT("AgenUnLink.Open"),
 			TEXT("AgenUnLink.Open [page number, 0 = Terminal]: opens the AgenUnLink tab."),
 			FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) { AgenUnLink::OpenAgenUnLinkTab(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1); })));
+		ConsoleCommands.Add(Console.RegisterConsoleCommand(TEXT("AgenUnLink.Setup"),
+			TEXT("Opens the AgenUnLink tab with the list of what has to be installed."),
+			FConsoleCommandDelegate::CreateStatic(&AgenUnLink::OpenAgenUnLinkSetup)));
+		ConsoleCommands.Add(Console.RegisterConsoleCommand(TEXT("AgenUnLink.Update"),
+			TEXT("Downloads the newest AgenUnLink. It is installed when Unreal closes."),
+			FConsoleCommandDelegate::CreateLambda([] { AgenUnLink::FPluginUpdate::Get().Begin(); })));
 		ConsoleCommands.Add(Console.RegisterConsoleCommand(TEXT("AgenUnLink.StartSession"),
 			TEXT("Starts the terminal session, like the button."),
 			FConsoleCommandDelegate::CreateLambda([] { AgenUnLink::FTerminalSession::Get().Start(); })));
@@ -134,6 +181,9 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		AgenUnLink::FPerfRecorder::Get().Shutdown();
+		AgenUnLink::FGitHubModel::Get().Shutdown();
+		AgenUnLink::FGraphStore::Get().Shutdown();
 		for (IConsoleObject* Command : ConsoleCommands)
 		{
 			IConsoleManager::Get().UnregisterConsoleObject(Command);
@@ -144,6 +194,7 @@ public:
 			FCoreDelegates::OnEnginePreExit.Remove(EnginePreExitHandle);
 			EnginePreExitHandle.Reset();
 		}
+		FCoreDelegates::OnFEngineLoopInitComplete.Remove(EngineReadyHandle);
 		StopServices();
 	}
 
@@ -155,9 +206,20 @@ private:
 		{
 			return;
 		}
+		if (GEditor != nullptr)
+		{
+			GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAll([this](const UEditorEngine::FShouldDisableCPUThrottling& One) { return One.GetHandle() == FullSpeedHandle; });
+		}
+		FTSTicker::GetCoreTicker().RemoveTicker(VersionTicker);
+		AgenUnLink::FVersionCheck::Get().Shutdown();
+		AgenUnLink::FPluginUpdate::Get().Shutdown(FPlatformProcess::GetCurrentProcessId());
 		bServicesStarted = false;
 		AgenUnLink::UnregisterAgenUnLinkTab();
+		AgenUnLink::FGraphStore::Get().Shutdown();
 		AgenUnLink::FTerminalSession::Get().Shutdown();
+		AgenUnLink::FChatUpdate::Get().Shutdown();
+		AgenUnLink::FChatSession::Get().Shutdown();
+		AgenUnLink::FSetupState::Get().Shutdown();
 		AgenUnLink::DeleteSessionFiles();
 		FAgenBridgeServer::Get().Stop();
 		FAgenGameThreadQueue::Get().Stop();
@@ -167,6 +229,9 @@ private:
 
 	bool bServicesStarted = false;
 	FDelegateHandle EnginePreExitHandle;
+	FDelegateHandle EngineReadyHandle;
+	FDelegateHandle FullSpeedHandle;
+	FTSTicker::FDelegateHandle VersionTicker;
 	TArray<IConsoleObject*> ConsoleCommands;
 };
 

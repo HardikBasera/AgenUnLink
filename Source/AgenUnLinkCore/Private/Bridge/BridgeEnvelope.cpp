@@ -237,6 +237,7 @@ namespace AgenUnLink
 		Out.Command = MoveTemp(Command);
 
 		TryGetRequestString(Root, TEXT("token"), Out.Token);
+		TryGetRequestString(Root, TEXT("project"), Out.Project);
 
 		const TSharedPtr<FJsonObject>* ParamsPtr = nullptr;
 		if (Root.TryGetObjectField(TEXT("params"), ParamsPtr) && ParamsPtr && ParamsPtr->IsValid())
@@ -244,6 +245,19 @@ namespace AgenUnLink
 			Out.Params = *ParamsPtr;
 		}
 		return true;
+	}
+
+	bool IsFolderWithin(const FString& Folder, const FString& Root)
+	{
+		const auto Clean = [](const FString& Path)
+		{
+			FString Out = Path.Replace(TEXT("\\"), TEXT("/"), ESearchCase::CaseSensitive);
+			while (Out.RemoveFromEnd(TEXT("/")))
+			{
+			}
+			return Out + TEXT("/");
+		};
+		return Clean(Folder).StartsWith(Clean(Root), ESearchCase::IgnoreCase);
 	}
 
 	FString MakeOk(const FString& Id, const TSharedRef<FJsonObject>& Data)

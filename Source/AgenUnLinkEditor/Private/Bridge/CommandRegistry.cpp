@@ -1,6 +1,8 @@
 #include "Bridge/CommandRegistry.h"
+#include "Chat/ChatUndo.h"
 #include "Bridge/GameThreadQueue.h"
 #include "AgenUnLinkLog.h"
+#include "AgenUnLinkPaths.h"
 #include "Algo/BinarySearch.h"
 #include "Misc/ScopeLock.h"
 
@@ -54,6 +56,7 @@ FAgenCommandRegistry& FAgenCommandRegistry::Get()
 
 FAgenCommandRegistry::FAgenCommandRegistry(FAgenGameThreadQueue& InQueue)
 	: Queue(InQueue)
+	, ProjectFolder(AgenUnLink::ProjectRoot())
 {
 }
 
@@ -202,6 +205,11 @@ void FAgenCommandRegistry::DispatchTo(const TSharedPtr<const FEntry>& Entry, con
 	// ParseRequest always fills Params; a request built by hand may not have.
 	const TSharedRef<FJsonObject> Params = Req.Params.IsValid() ? Req.Params.ToSharedRef() : MakeShared<FJsonObject>();
 
+	if (IsInGameThread())
+	{
+		AgenUnLink::FChatUndo::Get().NoteCommand(Req.Command, *Params);
+	}
+
 	// EntriesLock is not held here: Find() released it, and the entry is kept alive by Entry.
 	if (Entry->Sync)
 	{
@@ -231,6 +239,7 @@ FString FAgenCommandRegistry::MakePingResponse(const FString& Id) const
 
 	const TSharedRef<FJsonObject> Data = MakeShared<FJsonObject>();
 	Data->SetBoolField(TEXT("listenerAlive"), true);
+	Data->SetStringField(TEXT("project"), ProjectFolder);
 	Data->SetBoolField(TEXT("mainThreadResponsive"), bResponsive);
 	Data->SetNumberField(TEXT("mainThreadIdleMs"), static_cast<double>(IdleMs));
 	Data->SetNumberField(TEXT("queueDepth"), Queue.QueueDepth());

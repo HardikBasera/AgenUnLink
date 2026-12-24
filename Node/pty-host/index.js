@@ -1,7 +1,7 @@
 const net = require('node:net');
 const pty = require('node-pty');
 const { encode, T } = require('./protocol');
-const { scrubEnv, handleConnection } = require('./session');
+const { removeSecrets, scrubEnv, handleConnection } = require('./session');
 
 const TOKEN = process.env.UBPTY_TOKEN || '';
 const CMD = process.env.UBPTY_CMD;
@@ -11,6 +11,8 @@ const PARENT_PID = process.env.UBPTY_PARENT_PID ? Number(process.env.UBPTY_PAREN
 const COLS = Number(process.env.UBPTY_COLS || 100);
 const ROWS = Number(process.env.UBPTY_ROWS || 30);
 const RING_MAX = 256 * 1024;
+// Also from the host itself: node-pty starts programs of its own, which inherit its environment.
+removeSecrets(process.env);
 
 const state = { client: null, ring: Buffer.alloc(0), cols: COLS, rows: ROWS };
 

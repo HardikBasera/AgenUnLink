@@ -22,9 +22,8 @@ namespace AgenUnLink
 	{
 		bool bNodeFound = false;            // a node executable was located
 		FString NodeVersionOutput;          // raw stdout of `node --version`; read only when bNodeFound
-		bool bPtyHostEntryExists = false;   // <Plugin>/Node/pty-host/index.js exists
-		bool bNodePtyInstalled = false;     // <Plugin>/Node/pty-host/node_modules/node-pty is installed
-		bool bMcpServerBuilt = false;       // the MCP server entry script (override or <Plugin>/Node/mcp-server/build/index.js) exists
+		bool bPtyHostComplete = false;      // <Plugin>/Helpers/pty-host has its script and its native file
+		bool bMcpServerExists = false;      // <Plugin>/Helpers/mcp-server/index.cjs exists
 		bool bCliFound = false;             // the selected CLI executable was resolved
 		FString CliNotFoundMessage;         // provider's "not found" text; read only when !bCliFound
 		FString CliDisplayName;             // e.g. "Claude"; read only when !bCliFound

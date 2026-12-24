@@ -3,7 +3,7 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 
-FString AgenUnLink::BuildMcpClientConfigJson(const FString& McpServerJs, int32 Port, const FString& Token, const FString& ProjectRoot, const FString& CliId)
+FString AgenUnLink::BuildMcpClientConfigJson(const FString& NodeExe, const FString& McpServerJs, int32 Port, const FString& Token, const FString& ProjectRoot, const FString& CliId)
 {
 	const auto Forward = [](const FString& Path) { return Path.Replace(TEXT("\\"), TEXT("/"), ESearchCase::CaseSensitive); };
 
@@ -12,7 +12,7 @@ FString AgenUnLink::BuildMcpClientConfigJson(const FString& McpServerJs, int32 P
 	Writer->WriteObjectStart();
 	Writer->WriteObjectStart(TEXT("mcpServers"));
 	Writer->WriteObjectStart(TEXT("agenunlink"));
-	Writer->WriteValue(TEXT("command"), TEXT("node"));
+	Writer->WriteValue(TEXT("command"), NodeExe.IsEmpty() ? FString(TEXT("node")) : Forward(NodeExe));
 	Writer->WriteArrayStart(TEXT("args"));
 	Writer->WriteValue(Forward(McpServerJs));
 	Writer->WriteArrayEnd();
@@ -31,5 +31,5 @@ FString AgenUnLink::BuildMcpClientConfigJson(const FString& McpServerJs, int32 P
 
 FString AgenUnLink::DefaultMcpServerJs()
 {
-	return PluginDir() / TEXT("Node/mcp-server/build/index.js");
+	return PluginDir() / TEXT("Helpers/mcp-server/index.cjs");
 }

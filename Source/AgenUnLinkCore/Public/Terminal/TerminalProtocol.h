@@ -11,10 +11,12 @@ namespace AgenUnLink
 		inline constexpr uint8 Input  = 0x01;	// editor -> host: bytes for the PTY
 		inline constexpr uint8 Resize = 0x02;	// editor -> host: cols uint16 BE, rows uint16 BE
 		inline constexpr uint8 Ping   = 0x03;	// editor -> host: empty
+		inline constexpr uint8 ChatCommand = 0x10;	// editor -> chat helper: JSON, UTF-8
 		inline constexpr uint8 Hello  = 0x80;	// host -> editor: cols uint16 BE, rows uint16 BE
 		inline constexpr uint8 Output = 0x81;	// host -> editor: raw PTY bytes
 		inline constexpr uint8 Exit   = 0x82;	// host -> editor: exit code int32 BE
 		inline constexpr uint8 Pong   = 0x83;	// host -> editor: empty
+		inline constexpr uint8 ChatEvent = 0x90;	// chat helper -> editor: JSON, UTF-8
 	}
 
 	/** Largest payload the pty-host accepts in one frame (protocol.js MAX_FRAME_PAYLOAD). */
@@ -57,12 +59,14 @@ namespace AgenUnLink
 	class AGENUNLINKCORE_API FTerminalFrameDecoder
 	{
 	public:
-		/** Largest payload length a header may announce: 16 MiB. */
+		/** Largest payload length a header may announce unless the constructor is told otherwise: 16 MiB. */
 		static constexpr int32 MaxPayloadBytes = 16 * 1024 * 1024;
+
+		explicit FTerminalFrameDecoder(int32 InMaxPayload = MaxPayloadBytes) : MaxPayload(InMaxPayload) {}
 
 		/**
 		 * Appends every frame completed by Chunk to OutFrames (existing elements are kept) and keeps the
-		 * incomplete tail for the next call. Returns false once a header announces more than MaxPayloadBytes:
+		 * incomplete tail for the next call. Returns false once a header announces more than the limit:
 		 * frames completed before that header in the same call are still appended, the buffer is discarded,
 		 * and every later call returns false and appends nothing.
 		 */
@@ -74,6 +78,7 @@ namespace AgenUnLink
 
 	private:
 		TArray<uint8> Buffer;
+		int32 MaxPayload;
 		bool bError = false;
 	};
 }

@@ -1,0 +1,4 @@
+* text=auto
+*.png binary
+*.node binary
+Helpers/** -text linguist-generated

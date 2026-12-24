@@ -71,6 +71,34 @@ namespace AgenUnLink
 			Out.Add(0);
 			return Out;
 		}
+
+		/** In a buffer of its own, because CreateProcess may write to it. */
+		TArray<TCHAR> ChildProcCommandLine(const FChildProcessSpec& Spec)
+		{
+			// The first argument is always quoted: CreateProcess reads it by other rules than the rest.
+			FString CommandLine = TEXT("\"") + Spec.Exe + TEXT("\"");
+			for (const FString& Arg : Spec.Args)
+			{
+				CommandLine += TEXT(" ") + QuoteWindowsArg(Arg);
+			}
+			return TArray<TCHAR>(*CommandLine, CommandLine.Len() + 1);
+		}
+
+		uint64 ChildProcStartTime(HANDLE Process)
+		{
+			FILETIME Created, Exited, Kernel, User;
+			return ::GetProcessTimes(Process, &Created, &Exited, &Kernel, &User) ? (uint64(Created.dwHighDateTime) << 32) | Created.dwLowDateTime : 0;
+		}
+
+		/** Opens Process; null when it has ended or its id belongs to another one now. While the handle is open, the id stays taken. */
+		HANDLE ChildProcOpen(const FProcessIdentity& Process)
+		{
+			FChildProcHandle Handle;
+			Handle.Handle = ::OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, Process.Pid);
+			const bool bSame = Handle.Handle != nullptr && ChildProcStartTime(Handle.Handle) == Process.Started
+				&& ::WaitForSingleObject(Handle.Handle, 0) == WAIT_TIMEOUT;
+			return bSame ? Handle.Release() : nullptr;
+		}
 	}
 
 	FString QuoteWindowsArg(const FString& Arg)
@@ -99,6 +127,64 @@ namespace AgenUnLink
 		Out += FString::ChrN(Backslashes * 2, TEXT('\\'));
 		Out.AppendChar(TEXT('"'));
 		return Out;
+	}
+
+	bool StartDetachedProcess(const FChildProcessSpec& Spec, FProcessIdentity& OutProcess, FString& OutError)
+	{
+		OutError.Reset();
+		TArray<TCHAR> Environment = ChildProcEnvironment(Spec.Env);
+		STARTUPINFOW Startup = {};
+		Startup.cb = sizeof(Startup);
+		PROCESS_INFORMATION Info = {};
+		const auto Create = [&](DWORD Extra)
+		{
+			TArray<TCHAR> CommandLine = ChildProcCommandLine(Spec);
+			return ::CreateProcessW(*Spec.Exe, CommandLine.GetData(), nullptr, nullptr, 0, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | Extra,
+				Environment.GetData(), Spec.WorkingDir.IsEmpty() ? nullptr : *Spec.WorkingDir, &Startup, &Info) != 0;
+		};
+		// Out of the job that the editor may run in; some jobs forbid that.
+		if (!Create(CREATE_BREAKAWAY_FROM_JOB) && !(::GetLastError() == ERROR_ACCESS_DENIED && Create(0)))
+		{
+			OutError = ChildProcLastError();
+			return false;
+		}
+		OutProcess.Pid = Info.dwProcessId;
+		OutProcess.Started = ChildProcStartTime(Info.hProcess);
+		::CloseHandle(Info.hThread);
+		::CloseHandle(Info.hProcess);
+		return true;
+	}
+
+	bool IsProcessAlive(const FProcessIdentity& Process)
+	{
+		FChildProcHandle Handle;
+		Handle.Handle = ChildProcOpen(Process);
+		return Handle.Handle != nullptr;
+	}
+
+	FTimespan ProcessAge(const FProcessIdentity& Process)
+	{
+		// Both count steps of 100 ns, a FILETIME from the year 1601.
+		return FDateTime::UtcNow() - (FDateTime(1601, 1, 1) + FTimespan(int64(Process.Started)));
+	}
+
+	bool KillProcessTree(const FProcessIdentity& Process)
+	{
+		FChildProcHandle Handle;
+		Handle.Handle = ChildProcOpen(Process);
+		if (Handle.Handle == nullptr)
+		{
+			return true;
+		}
+		FChildProcessSpec Spec;
+		Spec.Exe = FPlatformMisc::GetEnvironmentVariable(TEXT("SystemRoot")) + TEXT("\\System32\\taskkill.exe");
+		Spec.Args = { TEXT("/T"), TEXT("/F"), TEXT("/PID"), LexToString(Process.Pid) };
+		FString Error;
+		if (const TSharedPtr<FChildProcess> Kill = FChildProcess::Start(Spec, Error))
+		{
+			Kill->WaitForExit(1500);
+		}
+		return ::WaitForSingleObject(Handle.Handle, 500) == WAIT_OBJECT_0;
 	}
 
 	struct FChildProcess::FImpl
@@ -232,13 +318,7 @@ namespace AgenUnLink
 		Startup.StartupInfo.hStdOutput = Write.Handle;
 		Startup.StartupInfo.hStdError = Write.Handle;
 
-		// The first argument is always quoted: CreateProcess reads it by other rules than the rest.
-		FString CommandLine = TEXT("\"") + Spec.Exe + TEXT("\"");
-		for (const FString& Arg : Spec.Args)
-		{
-			CommandLine += TEXT(" ") + QuoteWindowsArg(Arg);
-		}
-		TArray<TCHAR> CommandLineBuffer(*CommandLine, CommandLine.Len() + 1);
+		TArray<TCHAR> CommandLineBuffer = ChildProcCommandLine(Spec);
 		TArray<TCHAR> Environment = ChildProcEnvironment(Spec.Env);
 
 		PROCESS_INFORMATION Info = {};

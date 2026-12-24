@@ -25,7 +25,6 @@ namespace AgenUnLink
 			Claude.AutoDetectHint = TEXT("Auto-detected from %USERPROFILE%\\.local\\bin / npm global / PATH. Set only if Claude isn't found.");
 			Claude.ResumeHint = TEXT("Reopen it with \u201Cclaude --continue\u201D in the Terminal.");
 			Claude.AccentColor = FColor(0xE0, 0x8A, 0x66);
-			Claude.NotFoundMessage = TEXT("Could not find claude.exe. Install Claude Code (npm i -g @anthropic-ai/claude-code) or make sure it is on PATH.");
 
 			FCliProviderInfo& Antigravity = Table.AddDefaulted_GetRef();
 			Antigravity.Id = CliProvAntigravityId;
@@ -35,7 +34,6 @@ namespace AgenUnLink
 			Antigravity.AutoDetectHint = TEXT("Auto-detected from %LOCALAPPDATA%\\agy. Set only if agy isn't found.");
 			Antigravity.ResumeHint = TEXT("Reopen it with \u201Cagy --continue\u201D in the Terminal, or in the Antigravity app.");
 			Antigravity.AccentColor = FColor(0x8B, 0x9C, 0xF6);
-			Antigravity.NotFoundMessage = TEXT("Could not find the Antigravity CLI (agy.exe). Install it from https://antigravity.google/docs/cli-install, or set its path in AgenUnLink \u25B8 Settings \u25B8 Antigravity CLI.");
 
 			FCliProviderInfo& Codex = Table.AddDefaulted_GetRef();
 			Codex.Id = CliProvCodexId;
@@ -45,8 +43,11 @@ namespace AgenUnLink
 			Codex.AutoDetectHint = TEXT("Auto-detected from OpenAI's installer folder (%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin) / npm global / PATH. Set only if Codex isn't found.");
 			Codex.ResumeHint = TEXT("Reopen it with \u201Ccodex resume\u201D in the Terminal.");
 			Codex.AccentColor = FColor(0x6E, 0xC1, 0x7C);
-			Codex.NotFoundMessage = TEXT("Could not find codex.exe. Install the Codex CLI (npm i -g @openai/codex, or the Windows installer from https://developers.openai.com/codex/cli), or set its path in AgenUnLink \u25B8 Settings \u25B8 Codex CLI.");
 
+			for (FCliProviderInfo& Provider : Table)
+			{
+				Provider.NotFoundMessage = Provider.DisplayName + TEXT(" isn't installed yet. Open Window \u25B8 AgenUnLink Setup to install it.");
+			}
 			return Table;
 		}
 
@@ -249,7 +250,7 @@ namespace AgenUnLink
 	FString CodexShimFoundMessage(const FString& ShimPath)
 	{
 		return FString::Printf(
-			TEXT("Found the npm shim at %s but not codex.exe itself. The real binary lives under @openai/codex-win32-x64/vendor/<triple>/bin \u2014 point AgenUnLink \u25B8 Settings \u25B8 Codex CLI at it."),
+			TEXT("Found the npm shim at %s but not codex.exe itself. Open Window \u25B8 AgenUnLink Setup to install Codex."),
 			*ShimPath);
 	}
 

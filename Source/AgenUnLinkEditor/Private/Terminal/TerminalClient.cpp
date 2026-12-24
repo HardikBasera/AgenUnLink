@@ -20,6 +20,7 @@ namespace AgenUnLink
 		FSocket* Socket = nullptr;
 		int32 Port = 0;
 		FString Token;
+		int32 MaxFrameBytes = 0;
 
 		TQueue<FTermEvent, EQueueMode::Spsc> Events;
 		std::atomic<int32> PendingBytes{ 0 };
@@ -31,9 +32,10 @@ namespace AgenUnLink
 		TUniquePtr<FThread> Reader;
 		TUniquePtr<FThread> Writer;
 
-		FConnection(int32 InPort, const FString& InToken)
+		FConnection(int32 InPort, const FString& InToken, int32 InMaxFrameBytes)
 			: Port(InPort)
 			, Token(InToken)
+			, MaxFrameBytes(InMaxFrameBytes)
 		{
 			Socket = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateSocket(NAME_Stream, TEXT("AgenUnLink.Terminal"), false);
 			Writer = MakeUnique<FThread>(TEXT("AgenUnLink.TermWrite"), [this] { WriteLoop(); });
@@ -125,7 +127,7 @@ namespace AgenUnLink
 
 			TArray<uint8> Buffer;
 			Buffer.SetNumUninitialized(64 * 1024);
-			FTerminalFrameDecoder Decoder;
+			FTerminalFrameDecoder Decoder(MaxFrameBytes);
 			while (!bStop)
 			{
 				if (PendingBytes > MaxPendingBytes)
@@ -170,6 +172,19 @@ namespace AgenUnLink
 				Event.Bytes = MoveTemp(Frame.Payload);
 				PendingBytes += Event.Bytes.Num();
 			}
+			else if (Frame.Type == TermFrame::ChatEvent)
+			{
+				if (!bReady.exchange(true))   // the chat helper greets with its first message
+				{
+					FTermEvent Connected;
+					Connected.Type = ETermEvent::Connected;
+					Events.Enqueue(MoveTemp(Connected));
+					OutgoingChanged->Trigger();
+				}
+				Event.Type = ETermEvent::Message;
+				Event.Bytes = MoveTemp(Frame.Payload);
+				PendingBytes += Event.Bytes.Num();
+			}
 			else if (DecodeExitFrame(Frame, Event.ExitCode))
 			{
 				Event.Type = ETermEvent::Exit;
@@ -194,10 +209,10 @@ namespace AgenUnLink
 	FTerminalClient::FTerminalClient() = default;
 	FTerminalClient::~FTerminalClient() = default;
 
-	void FTerminalClient::Connect(int32 Port, const FString& Token)
+	void FTerminalClient::Connect(int32 Port, const FString& Token, int32 MaxFrameBytes)
 	{
 		Disconnect();
-		Connection = MakeUnique<FConnection>(Port, Token);
+		Connection = MakeUnique<FConnection>(Port, Token, MaxFrameBytes);
 	}
 
 	void FTerminalClient::Disconnect()
@@ -223,6 +238,15 @@ namespace AgenUnLink
 		if (Connection.IsValid())
 		{
 			Connection->Queue(EncodeResizeFrame(Cols, Rows));
+		}
+	}
+
+	void FTerminalClient::SendMessage(const FString& Json)
+	{
+		if (Connection.IsValid())
+		{
+			const FTCHARToUTF8 Utf8(*Json, Json.Len());
+			Connection->Queue(EncodeFrame(TermFrame::ChatCommand, MakeArrayView(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length())));
 		}
 	}
 

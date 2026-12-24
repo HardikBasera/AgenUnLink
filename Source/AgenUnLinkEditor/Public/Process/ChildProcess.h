@@ -19,6 +19,22 @@ namespace AgenUnLink
 		TArray<TPair<FString, FString>> Env;
 	};
 
+	/** One process. Its start time (a Windows FILETIME) tells it apart from a later one that got the same id. */
+	struct FProcessIdentity
+	{
+		uint32 Pid = 0;
+		uint64 Started = 0;
+	};
+
+	/** Starts a console program without a window and lets go of it: it runs on when the editor ends. */
+	AGENUNLINKEDITOR_API bool StartDetachedProcess(const FChildProcessSpec& Spec, FProcessIdentity& OutProcess, FString& OutError);
+	/** Whether that very process is still running. */
+	AGENUNLINKEDITOR_API bool IsProcessAlive(const FProcessIdentity& Process);
+	/** How long ago it started. */
+	AGENUNLINKEDITOR_API FTimespan ProcessAge(const FProcessIdentity& Process);
+	/** Ends that very process with everything it started. Waits up to about 2 seconds; true when it is gone. */
+	AGENUNLINKEDITOR_API bool KillProcessTree(const FProcessIdentity& Process);
+
 	/**
 	 * A console program without a window, its standard output and error output read together as UTF-8.
 	 *

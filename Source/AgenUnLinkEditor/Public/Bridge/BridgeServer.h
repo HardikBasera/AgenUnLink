@@ -25,7 +25,8 @@ namespace AgenUnLink
  *
  * The listener is bound exclusively and to the loopback address only, and neither it nor a connection is
  * inherited by child processes, so the port is free again as soon as the server stops. Every request must
- * carry Token(); a request that does not is answered "unauthorized" and its connection is closed.
+ * carry Token(); a request that does not is answered "unauthorized" and its connection is closed. A request that
+ * names another project than the one that is open is refused, except for ping, which says which one that is.
  *
  * One thread accepts connections and each connection has a thread of its own. ping is answered on the
  * connection's thread. Every other command is queued for the game thread and the connection's thread waits
@@ -74,6 +75,9 @@ public:
 	/** "listening on 127.0.0.1:<port>", from the address the socket is bound to, or "stopped". */
 	FString StatusText() const;
 
+	/** Whether a request came in the last few seconds: more are likely to follow. */
+	bool IsInUse() const { return FPlatformTime::Seconds() - LastRequest.load() < 5.0; }
+
 private:
 	struct FClient;
 
@@ -103,6 +107,9 @@ private:
 	FAgenCommandRegistry& Registry;
 	FAgenGameThreadQueue& Queue;
 	const FString SessionToken;
+	std::atomic<double> LastRequest{ -1000.0 };
+	/** AgenUnLink::ProjectRoot(), read on the game thread for the threads of the connections. */
+	const FString ProjectFolder;
 
 	/** Game thread only: whether a listener should exist, where, and the ticker that sees to it. */
 	bool bWanted = false;
@@ -111,6 +118,8 @@ private:
 
 	/** On the FPlatformTime::Seconds() clock; below zero before the first warning. Game thread only. */
 	double LastBindWarningSeconds = -1.0;
+	/** On the same clock: since when the bind has been failing; below zero while it is not. Game thread only. */
+	double BindFailingSinceSeconds = -1.0;
 
 	/** Used by the accept thread while it runs; created before it starts and closed after it has ended. */
 	TUniquePtr<AgenUnLink::IBridgeListener> Listener;

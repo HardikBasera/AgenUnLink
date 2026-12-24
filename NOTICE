@@ -1,0 +1,20 @@
+AgenUnLink
+Copyright 2026 Hardik Basera
+
+This product includes software developed by Hardik Basera and the AgenUnLink
+contributors.
+
+Licensed under the Apache License, Version 2.0 (see the LICENSE file).
+
+------------------------------------------------------------------------------
+Third-party components
+------------------------------------------------------------------------------
+
+The plugin includes ready-to-run copies of its two helper programs in Helpers.
+They bundle open-source packages such as node-pty, @modelcontextprotocol/sdk
+and zod. The full lists, with every licence text, are in
+Helpers/mcp-server/THIRD-PARTY-NOTICES.txt and
+Helpers/pty-host/THIRD-PARTY-NOTICES.txt.
+
+Each component is the property of its respective copyright holders and is used
+under the terms of its own license.

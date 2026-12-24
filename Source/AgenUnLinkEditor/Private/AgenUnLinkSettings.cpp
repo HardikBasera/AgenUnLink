@@ -21,7 +21,6 @@ void UAgenUnLinkSettings::ResetToDefaults()
 	CliProviderId = Defaults::CliProviderId;
 	TerminalFontSize = Defaults::TerminalFontSize;
 	BridgePort = Defaults::BridgePort;
-	McpServerPathOverride = Defaults::McpServerPathOverride;
 	ClaudePathOverride = Defaults::ClaudePathOverride;
 	AntigravityPathOverride = Defaults::AntigravityPathOverride;
 	CodexPathOverride = Defaults::CodexPathOverride;
@@ -30,4 +29,5 @@ void UAgenUnLinkSettings::ResetToDefaults()
 	GitHubRepo = Defaults::GitHubRepo;
 	GitHubBranch = Defaults::GitHubBranch;
 	SelectedTab = Defaults::SelectedTab;
+	bOpenedOnce = Defaults::bOpenedOnce;
 }

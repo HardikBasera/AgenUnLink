@@ -206,6 +206,17 @@ namespace AgenUnLink
 		OutRepo = MoveTemp(Repo);
 	}
 
+	FString SanitizeRepoName(const FString& Text)
+	{
+		FString Out = Text.TrimStartAndEnd();
+		for (TCHAR& Char : Out)
+		{
+			const bool bKept = (Char >= 'a' && Char <= 'z') || (Char >= 'A' && Char <= 'Z') || (Char >= '0' && Char <= '9') || Char == '-' || Char == '_' || Char == '.';
+			Char = bKept ? Char : TCHAR('-');
+		}
+		return Out.IsEmpty() ? FString(TEXT("my-unreal-project")) : Out.Left(100);
+	}
+
 	TArray<FString> GitExeCandidates(TConstArrayView<FString> PathValues)
 	{
 		TArray<FString> Out;

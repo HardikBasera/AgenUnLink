@@ -233,6 +233,11 @@ namespace AgenUnLink
 		if (!Text.TrimStartAndEnd().IsEmpty())
 		{
 			Root = CliLaunchParseExistingRoot(Text);
+			const TSharedPtr<FJsonValue> Servers = Root.IsValid() ? Root->TryGetField(FStringView(CliLaunchServersKey)) : nullptr;
+			if (Servers.IsValid() && Servers->Type != EJson::Object && Servers->Type != EJson::Null)
+			{
+				Root.Reset();   // something of the user's that no server can be added to
+			}
 			if (!Root.IsValid() && bOutExistingDiscarded != nullptr)
 			{
 				*bOutExistingDiscarded = true;
@@ -317,6 +322,15 @@ namespace AgenUnLink
 			TEXT("writing editor scripts; call agen_get_actor before setting properties; after editing C++ run ")
 			TEXT("agen_refresh_assets then poll agen_get_compile_errors; if a tool call fails because the editor is busy, ")
 			TEXT("retry, don't abandon tools; level edits are unsaved, so ask before saving.");
+		return Prompt;
+	}
+
+	const FString& ChatSystemPrompt()
+	{
+		static const FString Prompt = AgentSystemPrompt() +
+			TEXT(" The user is in a simple chat window and may be new to Unreal. Every use of agen_execute_code, agen_execute_console_command ")
+			TEXT("or a shell command interrupts them with a question, so use those only when no other tool can do the job, and do not run ")
+			TEXT("code or take screenshots just to double-check a simple edit. Keep replies short and in plain words.");
 		return Prompt;
 	}
 

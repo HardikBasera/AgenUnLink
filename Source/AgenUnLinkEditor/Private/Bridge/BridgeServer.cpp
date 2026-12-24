@@ -4,7 +4,9 @@
 #include "Bridge/CommandRegistry.h"
 #include "Bridge/GameThreadQueue.h"
 #include "Bridge/LineFramer.h"
+#include "Bridge/BridgePort.h"
 #include "AgenUnLinkLog.h"
+#include "AgenUnLinkPaths.h"
 #include "AgenUnLinkRuntimeGuard.h"
 #include "Async/Future.h"
 #include "Containers/StringConv.h"
@@ -114,6 +116,7 @@ FAgenBridgeServer::FAgenBridgeServer(FAgenCommandRegistry& InRegistry, FAgenGame
 	: Registry(InRegistry)
 	, Queue(InQueue)
 	, SessionToken(FGuid::NewGuid().ToString(EGuidFormats::Digits))
+	, ProjectFolder(AgenUnLink::ProjectRoot())
 {
 }
 
@@ -138,6 +141,7 @@ bool FAgenBridgeServer::Start(int32 Port, bool bForceStart)
 	CloseListenerAndConnections();
 	bWanted = true;
 	WantedPort = Port;
+	BindFailingSinceSeconds = -1.0;
 	if (!HealthTickHandle.IsValid())
 	{
 		HealthTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FAgenBridgeServer::HealthTick), AgenHealthTickSeconds);
@@ -192,15 +196,19 @@ bool FAgenBridgeServer::OpenListener(int32 Port)
 	{
 		// The health tick tries again every few seconds; the log gets one line per interval, not one per attempt.
 		const double Now = FPlatformTime::Seconds();
+		if (BindFailingSinceSeconds < 0.0)
+		{
+			BindFailingSinceSeconds = Now;
+		}
 		if (LastBindWarningSeconds < 0.0 || Now - LastBindWarningSeconds >= AgenBindWarningIntervalSeconds)
 		{
 			LastBindWarningSeconds = Now;
-			UE_LOG(LogAgenUnLink, Warning, TEXT("[AgenUnLink] Could not listen on 127.0.0.1:%d: %s. Is another editor using the port? Trying again every %d s."),
-				Port, *Error, static_cast<int32>(AgenHealthTickSeconds));
+			UE_LOG(LogAgenUnLink, Warning, TEXT("[AgenUnLink] %s"), *AgenUnLink::BridgeBindFailureText(Port, Error, Now - BindFailingSinceSeconds));
 		}
 		return false;
 	}
 
+	BindFailingSinceSeconds = -1.0;
 	Listener = MoveTemp(NewListener);
 	const FString Address = Listener->Address();
 	const int32 ActualPort = Listener->Port();
@@ -393,12 +401,21 @@ bool FAgenBridgeServer::HandleLine(AgenUnLink::IBridgeConnection& Connection, co
 		return SendLine(Connection, Reply);
 	}
 
+	// A mix-up between the user's own projects, not a break-in: the token was right, so the connection stays.
+	if (!Req.Project.IsEmpty() && !AgenUnLink::IsFolderWithin(Req.Project, ProjectFolder))
+	{
+		return SendLine(Connection, AgenUnLink::MakeError(Req.Id, FString::Printf(
+			TEXT("This AI session belongs to another project (%s); this editor has %s open. Start the session from the AgenUnLink tab of the project you want to work on."),
+			*Req.Project, *ProjectFolder)));
+	}
+
 	const bool bKeepOpen = DispatchAndWait(Req, Reply);
 	return SendLine(Connection, Reply) && bKeepOpen;
 }
 
 bool FAgenBridgeServer::DispatchAndWait(const AgenUnLink::FBridgeRequest& Req, FString& OutReply)
 {
+	LastRequest = FPlatformTime::Seconds();
 	const TSharedRef<std::atomic<int32>> State = MakeShared<std::atomic<int32>>(AgenRequestQueued);
 	const int32 BudgetMs = FMath::Max(Registry.WaitBudgetMs(Req.Command), 0);
 	const double Deadline = FPlatformTime::Seconds() + BudgetMs / 1000.0;

@@ -17,6 +17,9 @@ namespace AgenUnLink
 	/** Whether 127.0.0.1:Port can be bound exclusively right now. Binds it and lets go again. */
 	AGENUNLINKEDITOR_API bool IsLoopbackPortFree(int32 Port);
 
+	/** What the log says about a port that could not be bound for so long; after a minute with advice. */
+	AGENUNLINKEDITOR_API FString BridgeBindFailureText(int32 Port, const FString& Reason, double FailingForSeconds);
+
 	/** Game thread. (Re)starts FAgenBridgeServer on the port chosen from the one in Settings. Returns what Start() returns. */
 	AGENUNLINKEDITOR_API bool RestartBridge();
 }

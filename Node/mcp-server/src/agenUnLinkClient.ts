@@ -1,6 +1,7 @@
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { projectRoot } from "./memory.js";
 
 export interface AgenUnLinkResponse {
   id: string;
@@ -32,6 +33,15 @@ function sessionToken(env: NodeJS.ProcessEnv = process.env): string {
   } catch {
     return ""; // the bridge answers "unauthorized", and the user gets the restart hint
   }
+}
+
+/**
+ * The project this session belongs to; the editor refuses a request for another one. A configuration made for one
+ * session (Claude, Codex, one written by hand) names it. Antigravity reads one file for all projects, which names the
+ * project that was opened last: there the folder the program runs in decides.
+ */
+function requestProject(env: NodeJS.ProcessEnv = process.env): string {
+  return env.AGEN_UNLINK_CLI !== "antigravity" && env.AGEN_UNLINK_PROJECT_ROOT ? env.AGEN_UNLINK_PROJECT_ROOT : projectRoot();
 }
 
 const CONNECT_BUDGET_MS = 10000;
@@ -184,7 +194,7 @@ export function agenUnLinkRequest(
           );
         });
 
-        socket.write(JSON.stringify({ id, command, token: sessionToken(), params }) + "\n");
+        socket.write(JSON.stringify({ id, command, token: sessionToken(), project: requestProject(), params }) + "\n");
       }),
   );
 }

@@ -7,6 +7,7 @@ export const DEFAULT_BUDGET = { editorMs: 12000, clientMs: 15000 };
 export const BUDGETS: Record<string, { editorMs: number; clientMs: number }> = {
   ping: { editorMs: 0, clientMs: 5000 },
   execute_code: { editorMs: 18000, clientMs: 20000 },
+  apply_fixes: { editorMs: 55000, clientMs: 60000 },
 };
 
 const REF = "id, label path 'Parent/Child', or label";
@@ -249,6 +250,79 @@ export const tools: ToolDef[] = [
     "Run a short Python snippet inside the editor (the unreal module is available after 'import unreal') - the LAST RESORT for editor operations no other agen_ tool covers. The value of a last line that is an expression is returned as returnValue, and what print() writes is returned in logs. DISABLED by default: on a 'disabled' error, ask the user to allow it in Window > AgenUnLink > Settings > Code execution, then retry.",
     {
       code: z.string().describe("Python code; end with an expression to return its value."),
+    },
+  ),
+  bridgeTool(
+    "graph_build",
+    "Build, or build again, the cached graph of the open project: C++ classes (super class, interfaces, properties, which classes their code names), Blueprints (parent, interfaces, components), levels and assets with what they refer to. Reads what is saved on disk. Answers at once; the editor stays usable. Poll agen_graph_status until building is false and hasCache is true. It shows how things are wired, not which function calls which.",
+  ),
+  bridgeTool(
+    "graph_status",
+    "The state of the project graph: building (with stage and percent), hasCache, stale (assets or code changed since it was built: build it again if that matters), and how many nodes, edges and systems it has. Read-only.",
+  ),
+  bridgeTool(
+    "graph_query",
+    "Ask the project graph how things are wired - what files alone do not show: which Blueprints derive from a class or have a component, which levels and assets use an asset, what a class refers to. Two ways: with entity, that node and its neighbors up to depth steps away; without entity, the whole project filtered by kinds. Returns nodes and typed edges, no file contents. If entity fits several nodes, resolved is false and candidates lists up to 10. ready is false when there is no graph yet: call agen_graph_build first. Read-only.",
+    {
+      entity: z.string().optional().describe("The node to look at: name, C++ name (AGun), class path, or '/Game/...' path."),
+      direction: z.enum(["out", "in", "both"]).optional().describe("'in' = what uses it, 'out' = what it uses (default 'both')."),
+      depth: z.number().int().positive().max(4).optional().describe("Steps from the entity (default 1)."),
+      kinds: z.array(z.enum(["Class", "Blueprint", "Level", "Asset"])).optional().describe("Only these kinds of nodes."),
+      relations: z.array(z.enum(["Inherits", "Implements", "HasField", "Component", "AssetRef", "References"])).optional()
+        .describe("Only these edges. HasField = a C++ class has a property of that class; References = code, a Blueprint or a level uses a C++ class; AssetRef = an asset refers to an asset."),
+      limit: z.number().int().positive().max(500).optional().describe("Max nodes (default 200)."),
+    },
+  ),
+  bridgeTool(
+    "graph_systems",
+    "List the systems of the project graph: groups of things that belong together, found per level, plus what levels share and what is in no level. Each has an id, a name, its owner, its main node, up to 14 member names, and needsNaming, which is true while nobody has named it. Read-only.",
+  ),
+  bridgeTool(
+    "graph_name_systems",
+    "Give systems of the project graph short names that people understand, such as 'Weapons' or 'Save and load'. Take the ids from agen_graph_systems and name those with needsNaming, from their main node and members. A name stays for as long as the system has the same members, also when the graph is built again.",
+    {
+      assignments: z.array(z.object({
+        id: z.string().describe("The system's id from agen_graph_systems."),
+        name: z.string().describe("A short name."),
+      })).min(1).describe("Which system gets which name."),
+    },
+  ),
+  bridgeTool(
+    "audit_level",
+    "Check the open level for what costs performance: heavy meshes, missing LODs, movable lights and meshes, translucent materials, physics, captures, unbuilt lighting and render settings. Returns counts by severity, stats and findings, worst first; each finding has a target, evidence and a recommendation, and where autoFixable is true also fixType and fixValue for agen_apply_fixes. Read-only. Not available during Play-In-Editor.",
+    { max: z.number().int().positive().max(1000).optional().describe("Max findings (default 200).") },
+  ),
+  bridgeTool(
+    "audit_assets",
+    "Check the project's textures, static meshes and sounds that the open level uses: size, compression, mip streaming, CPU access and loading behavior. The level must have been saved once; it loads the assets, so a large level can take a while. Returns the same kind of findings as agen_audit_level. Read-only.",
+    { max: z.number().int().positive().max(1000).optional().describe("Max findings (default 200).") },
+  ),
+  bridgeTool(
+    "perf_start",
+    "Record how fast the game runs: frame, game thread, render thread and GPU times, draw calls, triangles and memory over a number of frames. Starts Play-In-Editor if it is not running, and stops it afterwards. Answers at once: poll agen_perf_status until ready is true, then call agen_perf_report. Tell the user before starting, because the game starts on their screen.",
+    {
+      frames: z.number().int().positive().max(5000).optional().describe("Frames to record (default 300)."),
+      enterPlayMode: z.boolean().optional().describe("Start Play-In-Editor if it is not running (default true). With false, recording waits until the user starts it."),
+      exitPlayMode: z.boolean().optional().describe("Stop Play-In-Editor when done (default true)."),
+    },
+  ),
+  bridgeTool(
+    "perf_status",
+    "How far a recording started with agen_perf_start is: armed, playing, framesDone, framesTarget, ready. Read-only.",
+  ),
+  bridgeTool(
+    "perf_report",
+    "The result of the last finished recording: minimum, average, 95th percentile and maximum of each counter. partial is true when the game was stopped early. The numbers include the editor itself, so use them to compare before and after a change. Read-only.",
+  ),
+  bridgeTool(
+    "apply_fixes",
+    "Apply fixes from agen_audit_level or agen_audit_assets. Tell the user what will change and get their agreement FIRST. Level fixes (target: an Actor) can be undone and are not saved: set_mobility, set_light_mobility, set_capture_every_frame, set_light_shadows, set_shadow_casting, set_max_draw_distance. Asset fixes (target: an asset path) are saved at once and CANNOT be undone: set_mesh_lod_group, set_texture_max_size, set_texture_compression, set_texture_mip_streaming, set_mesh_cpu_access, set_audio_loading_behavior. One fix that fails does not stop the rest; results says what happened to each.",
+    {
+      fixes: z.array(z.object({
+        type: z.string().describe("The finding's fixType."),
+        target: z.string().describe("The finding's target."),
+        value: z.union([z.string(), z.number(), z.boolean()]).optional().describe("The finding's fixValue; without it the usual value is used."),
+      })).min(1).describe("The fixes to apply, in order."),
     },
   ),
 ];

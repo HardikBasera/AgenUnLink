@@ -139,7 +139,7 @@ namespace AgenUnLink
 		{
 			const uint8* Header = Buffer.GetData() + Consumed;
 			const uint32 Len = ReadUint32BigEndian(Header + 1);
-			if (Len > static_cast<uint32>(MaxPayloadBytes))
+			if (Len > static_cast<uint32>(MaxPayload))
 			{
 				bError = true;
 				Buffer.Empty();

@@ -1,10 +1,4 @@
-# Built on each machine
-/Binaries/
-/Intermediate/
+Binaries/
+Intermediate/
 node_modules/
-/Node/mcp-server/build/
-
-# Local
-.agenunlink/
-*.log
-.env
+Node/mcp-server/build/

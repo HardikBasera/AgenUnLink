@@ -42,11 +42,14 @@ namespace AgenUnLink
 			TEXT("## Tool cheat sheet\n")
 			TEXT("\n")
 			TEXT("READ  : get_project_info \u00B7 read_console \u00B7 get_compile_errors \u00B7 get_level_hierarchy \u00B7\n")
-			TEXT("        find_actors \u00B7 get_actor \u00B7 get_selection \u00B7 find_assets\n")
+			TEXT("        find_actors \u00B7 get_actor \u00B7 get_selection \u00B7 find_assets \u00B7\n")
+			TEXT("        audit_level \u00B7 audit_assets \u00B7 perf_status \u00B7 perf_report \u00B7\n")
+			TEXT("        graph_status \u00B7 graph_query \u00B7 graph_systems\n")
 			TEXT("WRITE : create_actor \u00B7 modify_actor \u00B7 delete_actors \u00B7 manage_component \u00B7\n")
 			TEXT("        set_component_properties \u00B7 manage_level \u00B7 manage_asset \u00B7 execute_console_command \u00B7\n")
 			TEXT("        playmode \u00B7 set_selection \u00B7 run_tests \u00B7 capture_screenshot \u00B7\n")
-			TEXT("        refresh_assets \u00B7 execute_code (Python; only if enabled in Settings)\n");
+			TEXT("        refresh_assets \u00B7 apply_fixes \u00B7 perf_start \u00B7 graph_build \u00B7 graph_name_systems \u00B7\n")
+			TEXT("        execute_code (Python; only if enabled in Settings)\n");
 
 		/** The seed from its title up to the engine version. */
 		const TCHAR* const ProjMemSeedHead =

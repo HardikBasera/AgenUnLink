@@ -1,12 +1,17 @@
 #include "Terminal/STerminalView.h"
+#include "UI/UiFont.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Fonts/FontCache.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformMisc.h"
 #include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
+#include "Terminal/TerminalImeContext.h"
 #include "Terminal/TerminalSession.h"
 
 #define LOCTEXT_NAMESPACE "AgenUnLinkTerminal"
@@ -43,6 +48,32 @@ namespace AgenUnLink
 				Out.AppendChar(TCHAR(0xD800 + ((CodePoint - 0x10000) >> 10)));
 				Out.AppendChar(TCHAR(0xDC00 + ((CodePoint - 0x10000) & 0x3FF)));
 			}
+		}
+
+		/** Joins the character before it: accents, vowel signs outside the blocks below, joiners, variation selectors. */
+		bool TermViewIsMark(uint32 C)
+		{
+			return (C >= 0x0300 && C <= 0x036F) || (C >= 0x1AB0 && C <= 0x1AFF) || (C >= 0x1DC0 && C <= 0x1DFF) || (C >= 0x200B && C <= 0x200F)
+				|| (C >= 0x2060 && C <= 0x2064) || (C >= 0x20D0 && C <= 0x20FF) || (C >= 0xFE00 && C <= 0xFE0F) || (C >= 0xFE20 && C <= 0xFE2F)
+				|| (C >= 0xE0100 && C <= 0xE01EF);
+		}
+
+		/** Letters that only read right when the font sees the whole word: Hebrew, Arabic, the scripts of India, Thai, Lao, Tibetan, Burmese, Khmer. */
+		bool TermViewNeedsNeighbours(uint32 C)
+		{
+			return (C >= 0x0590 && C <= 0x109F) || (C >= 0x1780 && C <= 0x17FF) || (C >= 0xA8E0 && C <= 0xA8FF) || (C >= 0xFB1D && C <= 0xFDFF)
+				|| (C >= 0xFE70 && C <= 0xFEFE);
+		}
+
+		/** The code point at Index, which moves behind it. */
+		uint32 TermViewNext(const FString& Text, int32& Index)
+		{
+			const uint32 High = Text[Index++];
+			if (High >= 0xD800 && High <= 0xDBFF && Index < Text.Len() && Text[Index] >= 0xDC00 && Text[Index] <= 0xDFFF)
+			{
+				return 0x10000 + ((High - 0xD800) << 10) + (uint32(Text[Index++]) - 0xDC00);
+			}
+			return High;
 		}
 
 		bool TermViewSameStyle(const FTerminalCell& A, const FTerminalCell& B)
@@ -87,6 +118,74 @@ namespace AgenUnLink
 		}
 	}
 
+	TArray<FIntPoint> TerminalTextCells(const FString& Text, const FIntPoint& Start, const FIntPoint& Grid)
+	{
+		TArray<FIntPoint> Cells;
+		Cells.Reserve(Text.Len() + 1);
+		FIntPoint At = Start;
+		for (int32 Index = 0; Index < Text.Len();)
+		{
+			const int32 First = Index;
+			const int32 Width = FMath::Clamp(TerminalCharWidth(TermViewNext(Text, Index)), 0, Grid.X);
+			if (At.X + Width > Grid.X)
+			{
+				At = FIntPoint(0, At.Y + 1);
+			}
+			for (int32 Unit = First; Unit < Index; ++Unit)
+			{
+				Cells.Add(At);
+			}
+			At.X += Width;
+		}
+		Cells.Add(At);
+		if (const int32 Below = At.Y - (Grid.Y - 1); Below > 0)
+		{
+			for (FIntPoint& Place : Cells)
+			{
+				Place.Y -= Below;
+			}
+		}
+		return Cells;
+	}
+
+	int32 TerminalPieceEnd(TConstArrayView<FTerminalCell> Cells, int32 Start, int32 End)
+	{
+		const auto TakeMarks = [&Cells, End](int32 At)
+		{
+			while (At < End && (Cells[At].Width == 0 || TermViewIsMark(Cells[At].CodePoint)))
+			{
+				++At;
+			}
+			return At;
+		};
+		const uint32 First = Cells[Start].CodePoint;
+		int32 At = Start + 1;
+		if (First < 0x80)
+		{
+			while (At < End && Cells[At].CodePoint < 0x80)
+			{
+				++At;
+			}
+		}
+		else if (TermViewNeedsNeighbours(First))
+		{
+			for (;;)
+			{
+				while (At < End && (TermViewNeedsNeighbours(Cells[At].CodePoint) || TermViewIsMark(Cells[At].CodePoint)))
+				{
+					++At;
+				}
+				const bool bOneSpace = At + 1 < End && (Cells[At].CodePoint == ' ' || Cells[At].CodePoint == 0) && TermViewNeedsNeighbours(Cells[At + 1].CodePoint);
+				if (!bOneSpace)
+				{
+					break;
+				}
+				++At;
+			}
+		}
+		return TakeMarks(At);
+	}
+
 	ETermKey TerminalKeyFor(const FKey& Key)
 	{
 		static const TMap<FKey, ETermKey> Keys = {
@@ -110,10 +209,41 @@ namespace AgenUnLink
 		SetCanTick(true);
 		SetClipping(EWidgetClipping::ClipToBounds);
 		ChangedHandle = Session->OnChanged.AddLambda([this] { Invalidate(EInvalidateWidgetReason::Paint); });
+
+		Ime = MakeShared<FTerminalImeContext>();
+		Ime->OnCommit = [this](const FString& Text)
+		{
+			int32 At = INDEX_NONE;
+			if (Text.FindChar(TEXT('\r'), At) || Text.FindChar(TEXT('\t'), At))
+			{
+				// Several lines, from dictation for example: as one paste, so that no line is sent off by itself.
+				Send(EncodePaste(Text, Session->Modes()));
+				return;
+			}
+			const FTCHARToUTF8 Utf8(*Text, Text.Len());
+			Send(TArray<uint8>(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length()));
+		};
+		Ime->OnChanged = [this]
+		{
+			ScrollLines = 0;
+			Invalidate(EInvalidateWidgetReason::Paint);
+		};
 	}
 
 	STerminalView::~STerminalView()
 	{
+		// Windows may hold the context a little longer than the view lives.
+		Ime->OnCommit = nullptr;
+		Ime->OnChanged = nullptr;
+		ITextInputMethodSystem* const System = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetTextInputMethodSystem() : nullptr;
+		if (System != nullptr && ImeNotifier.IsValid())
+		{
+			if (System->IsActiveContext(Ime.ToSharedRef()))
+			{
+				System->DeactivateContext(Ime.ToSharedRef());
+			}
+			System->UnregisterContext(Ime.ToSharedRef());
+		}
 		if (Session != nullptr)
 		{
 			Session->OnChanged.Remove(ChangedHandle);
@@ -123,7 +253,8 @@ namespace AgenUnLink
 	void STerminalView::SetFontSize(int32 Size)
 	{
 		// Slate sizes are points at 96 dpi; the setting is pixels, as in the Unity edition.
-		Font = FCoreStyle::GetDefaultFontStyle("Mono", FMath::RoundToInt32(FMath::Clamp(Size, 8, 28) * 0.75f));
+		Font = UiFont("Mono", FMath::RoundToInt32(FMath::Clamp(Size, 8, 28) * 0.75f));
+		Shaped.Reset();
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 
@@ -133,6 +264,80 @@ namespace AgenUnLink
 		static const FString Sample = FString::ChrN(64, TEXT('M'));
 		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		return FVector2D(Measure->Measure(Sample, Font, Scale).X / 64.0 / Scale, double(Measure->GetMaxCharacterHeight(Font, Scale)) / Scale);
+	}
+
+	FReply STerminalView::OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
+	{
+		if (ITextInputMethodSystem* const System = FSlateApplication::Get().GetTextInputMethodSystem())
+		{
+			if (!ImeNotifier.IsValid())
+			{
+				ImeNotifier = System->RegisterContext(Ime.ToSharedRef());
+			}
+			if (ImeNotifier.IsValid())
+			{
+				Ime->SetWindow(FSlateApplication::Get().FindWidgetWindow(SharedThis(this)));
+				// As the engine's own text boxes do: the window needs the focus of Windows too.
+				if (const TSharedPtr<FGenericWindow> Native = Ime->GetWindow())
+				{
+					Native->SetWindowFocus();
+				}
+				System->ActivateContext(Ime.ToSharedRef());
+			}
+		}
+		return FReply::Handled();
+	}
+
+	void STerminalView::OnFocusLost(const FFocusEvent& Event)
+	{
+		ITextInputMethodSystem* const System = FSlateApplication::Get().GetTextInputMethodSystem();
+		if (System != nullptr && ImeNotifier.IsValid() && System->IsActiveContext(Ime.ToSharedRef()))
+		{
+			// Text that is being composed is typed, as in other programs, not lost.
+			if (Ime->IsComposing())
+			{
+				ImeNotifier->CancelComposition();
+			}
+			System->DeactivateContext(Ime.ToSharedRef());
+		}
+	}
+
+	void STerminalView::UpdateIme(const FGeometry& Geometry)
+	{
+		const FScreenBuffer& Screen = Session->Screen();
+		const bool bMoved = Ime->Place(Geometry, CellSize(Geometry.Scale), FIntPoint(Screen.CursorCol(), Screen.CursorRow()), FIntPoint(Screen.Cols(), Screen.Rows()));
+		const int32 Removed = Ime->Settle();
+		if (!ImeNotifier.IsValid())
+		{
+			return;
+		}
+		if (Removed > 0)
+		{
+			ImeNotifier->NotifyTextChanged(0, Removed, 0);
+			ImeNotifier->NotifySelectionChanged();
+		}
+		if (bMoved && HasKeyboardFocus())
+		{
+			ImeNotifier->NotifyLayoutChanged(ITextInputMethodChangeNotifier::ELayoutChangeType::Changed);
+		}
+	}
+
+	FShapedGlyphSequenceRef STerminalView::ShapedPiece(const FString& Piece, float Scale) const
+	{
+		if (Scale != ShapedScale || Shaped.Num() > 500)
+		{
+			Shaped.Reset();
+			ShapedScale = Scale;
+		}
+		const FShapedGlyphSequencePtr* const Known = Shaped.Find(Piece);
+		if (Known == nullptr || (*Known)->IsDirty())
+		{
+			const FShapedGlyphSequenceRef Made = FSlateApplication::Get().GetRenderer()->GetFontCache()->ShapeBidirectionalText(
+				Piece, Font, Scale, TextBiDi::ETextDirection::LeftToRight, ETextShapingMethod::FullShaping);
+			Shaped.Add(Piece, Made);
+			return Made;
+		}
+		return Known->ToSharedRef();
 	}
 
 	int64 STerminalView::FirstLine() const
@@ -151,6 +356,7 @@ namespace AgenUnLink
 		}
 		SeenLinesAdded = Added;
 		ScrollLines = FMath::Clamp(ScrollLines, 0, Screen.ScrollbackCount());
+		UpdateIme(AllottedGeometry);
 
 		FIntPoint Grid;
 		if (!TerminalGridFor(FVector2D(AllottedGeometry.GetLocalSize()), CellSize(AllottedGeometry.Scale), Grid))
@@ -197,16 +403,9 @@ namespace AgenUnLink
 		const FAnchor SelMin = SelectionEnd < SelectionStart ? SelectionEnd : SelectionStart;
 		const FAnchor SelMax = SelectionEnd < SelectionStart ? SelectionStart : SelectionEnd;
 
-		TArray<FTerminalCell> Cells;
-		Cells.SetNum(Screen.Cols());
-		for (int32 Row = 0; Row < Screen.Rows(); ++Row)
+		/** Cells next to each other in one row, from column FirstCol on. */
+		const auto DrawCells = [&](TConstArrayView<FTerminalCell> Cells, int32 FirstCol, double Y, int32 PaperLayer, int32 InkLayer)
 		{
-			const double Y = Row * Cell.Y;
-			for (int32 Col = 0; Col < Cells.Num(); ++Col)
-			{
-				Cells[Col] = Screen.CellAtAbsolute(TopLine + Row, Col);
-			}
-
 			for (int32 Start = 0; Start < Cells.Num();)
 			{
 				const FTerminalCell& Style = Cells[Start];
@@ -219,7 +418,7 @@ namespace AgenUnLink
 				FLinearColor Fore = bReverse ? TermViewColor(Style.Bg, false) : TermViewColor(Style.Fg, true);
 				if (bReverse || Style.Bg.Kind != ETerminalColorKind::Default)
 				{
-					Box(BackLayer, Start * Cell.X, Y, (End - Start) * Cell.X, Cell.Y, bReverse ? TermViewColor(Style.Fg, true) : TermViewColor(Style.Bg, false));
+					Box(PaperLayer, (FirstCol + Start) * Cell.X, Y, (End - Start) * Cell.X, Cell.Y, bReverse ? TermViewColor(Style.Fg, true) : TermViewColor(Style.Bg, false));
 				}
 				if (EnumHasAnyFlags(Style.Attrs, ETerminalStyle::Faint))
 				{
@@ -227,46 +426,69 @@ namespace AgenUnLink
 				}
 				const bool bBold = EnumHasAnyFlags(Style.Attrs, ETerminalStyle::Bold);
 
-				// ASCII in runs. Any other character by itself at its own cell: it may come from a font of another width.
 				for (int32 Col = Start; Col < End;)
 				{
-					FString Run;
-					const int32 RunStart = Col;
-					if (Cells[Col].CodePoint < 0x80)
+					const int32 PieceStart = Col;
+					Col = TerminalPieceEnd(Cells, PieceStart, End);
+					FString Piece;
+					bool bInk = false;
+					for (int32 Index = PieceStart; Index < Col; ++Index)
 					{
-						bool bInk = false;
-						for (; Col < End && Cells[Col].CodePoint < 0x80; ++Col)
+						if (Cells[Index].Width > 0)
 						{
-							TermViewAppend(Run, Cells[Col].CodePoint);
-							bInk |= Cells[Col].CodePoint > 0x20;
-						}
-						if (!bInk)
-						{
-							continue;
+							TermViewAppend(Piece, TerminalGlyphFor(Cells[Index].CodePoint));
+							bInk |= Cells[Index].CodePoint > 0x20;
 						}
 					}
-					else
+					if (!bInk)
 					{
-						TermViewAppend(Run, TerminalGlyphFor(Cells[Col++].CodePoint));
+						continue;
 					}
-					const double X = RunStart * Cell.X;
-					Text(X, Y, (Col - RunStart + 1) * Cell.X, Run, Font, Fore, TextLayer);
+					const double X = (FirstCol + PieceStart) * Cell.X;
+					// Characters beyond 16 bits as well: the plain way to draw text takes them for two.
+					const bool bShape = Cells[PieceStart].CodePoint > 0xFFFF || TermViewNeedsNeighbours(Cells[PieceStart].CodePoint) || TermViewIsMark(Cells[Col - 1].CodePoint);
+					const auto Ink = [&](double Left)
+					{
+						if (bShape)
+						{
+							FSlateDrawElement::MakeShapedText(OutDrawElements, InkLayer, AllottedGeometry.ToPaintGeometry(FVector2f((Col - PieceStart + 1) * Cell.X, Cell.Y), FSlateLayoutTransform(FVector2f(Left, Y))),
+								ShapedPiece(Piece, AllottedGeometry.Scale), ESlateDrawEffect::None, Fore, Fore);
+						}
+						else
+						{
+							Text(Left, Y, (Col - PieceStart + 1) * Cell.X, Piece, Font, Fore, InkLayer);
+						}
+					};
+					Ink(X);
 					if (bBold)
 					{
 						// The font has no bold face: drawn twice, a little apart.
-						Text(X + 0.6, Y, (Col - RunStart + 1) * Cell.X, Run, Font, Fore, TextLayer);
+						Ink(X + 0.6);
 					}
 				}
 				if (EnumHasAnyFlags(Style.Attrs, ETerminalStyle::Underline))
 				{
-					Box(TextLayer, Start * Cell.X, Y + Cell.Y - 1.0, (End - Start) * Cell.X, 1.0, Fore);
+					Box(InkLayer, (FirstCol + Start) * Cell.X, Y + Cell.Y - 1.0, (End - Start) * Cell.X, 1.0, Fore);
 				}
 				if (EnumHasAnyFlags(Style.Attrs, ETerminalStyle::CrossedOut))
 				{
-					Box(TextLayer, Start * Cell.X, Y + Cell.Y * 0.5, (End - Start) * Cell.X, 1.0, Fore);
+					Box(InkLayer, (FirstCol + Start) * Cell.X, Y + Cell.Y * 0.5, (End - Start) * Cell.X, 1.0, Fore);
 				}
 				Start = End;
 			}
+		};
+
+		TArray<FTerminalCell> Cells;
+		Cells.SetNum(Screen.Cols());
+		for (int32 Row = 0; Row < Screen.Rows(); ++Row)
+		{
+			const double Y = Row * Cell.Y;
+			for (int32 Col = 0; Col < Cells.Num(); ++Col)
+			{
+				Cells[Col] = Screen.CellAtAbsolute(TopLine + Row, Col);
+			}
+
+			DrawCells(Cells, 0, Y, BackLayer, TextLayer);
 
 			const int64 Id = TopId + Row;
 			if (bHasSelection && Id >= SelMin.Line && Id <= SelMax.Line)
@@ -277,7 +499,39 @@ namespace AgenUnLink
 			}
 		}
 
-		if (ScrollLines == 0 && Screen.bCursorVisible)
+		const FString Composed = Ime->Pending();
+		if (ScrollLines == 0 && !Composed.IsEmpty())
+		{
+			// What an input method is composing: over the screen, from the cursor on, underlined.
+			const TArray<FIntPoint> Places = TerminalTextCells(Composed, FIntPoint(Screen.CursorCol(), Screen.CursorRow()), FIntPoint(Screen.Cols(), Screen.Rows()));
+			for (int32 Index = 0; Index < Composed.Len();)
+			{
+				const FIntPoint From = Places[Index];
+				Cells.Reset();
+				while (Index < Composed.Len() && Places[Index].Y == From.Y)
+				{
+					FTerminalCell& Added = Cells.AddDefaulted_GetRef();
+					Added.CodePoint = TermViewNext(Composed, Index);
+					Added.Bg = FTerminalColor::Indexed256(236);
+					Added.Attrs = ETerminalStyle::Underline;
+					if (TerminalCharWidth(Added.CodePoint) == 2)
+					{
+						FTerminalCell Half = Added;
+						Half.CodePoint = 0;
+						Half.Width = 0;
+						Cells.Last().Width = 2;
+						Cells.Add(Half);
+					}
+				}
+				if (From.Y >= 0)
+				{
+					DrawCells(Cells, From.X, From.Y * Cell.Y, TopLayer, TopLayer + 1);
+				}
+			}
+			const FIntPoint Caret = Places[Ime->PendingCaret()];
+			Box(TopLayer + 1, FMath::Min(Caret.X * Cell.X, Size.X - 2.0), Caret.Y * Cell.Y, 2.0, Cell.Y, FLinearColor(0.8f, 0.8f, 0.8f));
+		}
+		else if (ScrollLines == 0 && Screen.bCursorVisible)
 		{
 			const int32 Col = FMath::Min(Screen.CursorCol(), Screen.Cols() - 1);
 			Box(TopLayer, Col * Cell.X, Screen.CursorRow() * Cell.Y, Cell.X, Cell.Y, FLinearColor(0.6f, 0.6f, 0.6f, HasKeyboardFocus() ? 0.5f : 0.2f));
@@ -315,6 +569,11 @@ namespace AgenUnLink
 		const bool bCtrl = Event.IsControlDown();
 		const bool bAlt = Event.IsAltDown();
 		const bool bShift = Event.IsShiftDown();
+		if (Ime->IsComposing())
+		{
+			// The key belongs to the input method.
+			return FReply::Handled();
+		}
 		if (bCtrl && bShift && !bAlt && Key == EKeys::C)
 		{
 			CopySelection();

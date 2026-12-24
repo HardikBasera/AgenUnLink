@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in AgenUnLink does not work
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to get there
+      placeholder: |
+        1. Open Window > AgenUnLink
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: AgenUnLink (Edit > Plugins), Unreal Engine and Windows
+    validations:
+      required: true
+  - type: dropdown
+    id: ai
+    attributes:
+      label: AI
+      options: ["Claude", "ChatGPT (Codex)", "Gemini (Antigravity)", "None of them matters here"]
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines from the Output Log
+      description: Lines with LogAgenUnLink help most. Take out passwords and other secrets first.
+      render: text

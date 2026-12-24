@@ -1,4 +1,5 @@
 #include "Cli/CliLauncher.h"
+#include "Cli/Prerequisites.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
@@ -8,6 +9,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Process/ChildProcess.h"
+#include "Setup/Recipes.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <windows.h>
@@ -68,7 +70,7 @@ namespace AgenUnLink
 
 		FString CliLauncherSessionsRoot()
 		{
-			return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT("AgenUnLink"), TEXT("UnrealSessions")));
+			return UserDataRoot() / TEXT("UnrealSessions");
 		}
 
 		/** Written next to Path and renamed into place, so that no reader sees half of it. */
@@ -155,20 +157,104 @@ namespace AgenUnLink
 		return FString();
 	}
 
-	FString ResolveNodeExe()
+	FString UserDataRoot()
 	{
-		TArray<FString> Dirs = FreshPathDirs();
+		FString Root = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT("AgenUnLink")));
+		FPaths::MakePlatformFilename(Root);
+		return Root;
+	}
+
+	TArray<FString> NodeCandidates(const FString& Root)
+	{
+		TArray<FString> Dirs = { Root + TEXT("\\node\\") + PrivateNodeVersion };
+		Dirs.Append(FreshPathDirs());
 		const FString ProgramFiles = CliLauncherEnv(TEXT("ProgramFiles"));
 		if (!ProgramFiles.IsEmpty())
 		{
 			Dirs.Add(ProgramFiles + TEXT("\\nodejs"));
 		}
+		TArray<FString> Found;
 		for (const FString& Dir : Dirs)
 		{
-			const FString Path = Dir.TrimQuotes() / TEXT("node.exe");
+			FString Path = Dir.TrimQuotes() / TEXT("node.exe");
+			FPaths::MakePlatformFilename(Path);
 			if (FPaths::FileExists(Path))
 			{
-				return Path.Replace(TEXT("/"), TEXT("\\"));
+				Found.AddUnique(Path);
+			}
+		}
+		return Found;
+	}
+
+	FString NodeVersionOf(const FString& Exe)
+	{
+		static FCriticalSection Lock;
+		static TMap<FString, FString> VersionByFile;
+		const FFileStatData Stat = IFileManager::Get().GetStatData(*Exe);
+		const FString Key = FString::Printf(TEXT("%s|%lld|%lld"), *Exe, Stat.FileSize, Stat.ModificationTime.GetTicks());
+		{
+			FScopeLock Guard(&Lock);
+			if (const FString* Known = VersionByFile.Find(Key))
+			{
+				return *Known;
+			}
+		}
+		FChildProcessSpec Spec;
+		Spec.Exe = Exe;
+		Spec.Args = { TEXT("--version") };
+		FString Error;
+		const TSharedPtr<FChildProcess> Process = FChildProcess::Start(Spec, Error);
+		if (!Process.IsValid() || !Process->WaitForExit(10000).IsSet())
+		{
+			return FString();   // not kept: a slow first start must not decide for the whole session
+		}
+		const FString Version = Process->Output();
+		FScopeLock Guard(&Lock);
+		return VersionByFile.Add(Key, Version);
+	}
+
+	FNodeProgram PickNode(TConstArrayView<FString> Candidates, TFunctionRef<FString(const FString&)> VersionOf)
+	{
+		FNodeProgram First;
+		for (const FString& Exe : Candidates)
+		{
+			const FNodeProgram Node = { Exe, VersionOf(Exe) };
+			if (ParseNodeMajorVersion(Node.VersionOutput) >= MinNodeMajorVersion)
+			{
+				return Node;
+			}
+			if (First.Exe.IsEmpty())
+			{
+				First = Node;
+			}
+		}
+		return First;
+	}
+
+	FNodeProgram FindNode()
+	{
+		return PickNode(NodeCandidates(UserDataRoot()), &NodeVersionOf);
+	}
+
+	FString ResolveNodeExe()
+	{
+		return FindNode().Exe;
+	}
+
+	FString ResolveGitHubExe()
+	{
+		TArray<FString> Dirs = FreshPathDirs();
+		// Where its installer and winget put it, for when the PATH does not have it yet.
+		Dirs.Add(CliLauncherEnv(TEXT("ProgramFiles")) + TEXT("\\GitHub CLI"));
+		Dirs.Add(CliLauncherEnv(TEXT("LOCALAPPDATA")) + TEXT("\\Programs\\GitHub CLI"));
+		Dirs.Add(CliLauncherEnv(TEXT("LOCALAPPDATA")) + TEXT("\\Microsoft\\WinGet\\Links"));
+		for (const FString& Dir : Dirs)
+		{
+			FString Path = Dir.TrimQuotes() / TEXT("gh.exe");
+			FPaths::MakePlatformFilename(Path);
+			if (FPaths::FileExists(Path))
+			{
+				return Path;
 			}
 		}
 		return FString();
@@ -254,7 +340,7 @@ namespace AgenUnLink
 	}
 
 	TArray<FString> WireCli(const FString& ProviderId, FMcpLaunchInfo Info, const FString& FilesDir,
-		const FString& AntigravityConfig, bool bSupportsAppendSystemPrompt, FString& OutProblem)
+		const FString& AntigravityConfig, bool bSupportsAppendSystemPrompt, FString& OutProblem, const FString& SystemPrompt)
 	{
 		OutProblem.Reset();
 		if (Info.McpServerJs.IsEmpty())
@@ -272,7 +358,7 @@ namespace AgenUnLink
 				OutProblem = FString::Printf(TEXT("could not write %s"), *ConfigFile);
 				return {};
 			}
-			return BuildClaudeArgs(ConfigFile, bSupportsAppendSystemPrompt, AgentSystemPrompt());
+			return BuildClaudeArgs(ConfigFile, bSupportsAppendSystemPrompt, SystemPrompt);
 		}
 
 		if (ProviderId.Equals(TEXT("codex"), ESearchCase::CaseSensitive))
@@ -283,7 +369,7 @@ namespace AgenUnLink
 				OutProblem = FString::Printf(TEXT("could not write %s"), *Info.TokenFile);
 				return {};
 			}
-			return BuildCodexArgs(Info, AgentSystemPrompt());
+			return BuildCodexArgs(Info, SystemPrompt);
 		}
 
 		if (ProviderId.Equals(TEXT("antigravity"), ESearchCase::CaseSensitive))
@@ -299,7 +385,7 @@ namespace AgenUnLink
 			if (bDiscarded)
 			{
 				// The user's own file: what cannot be read is not overwritten.
-				OutProblem = FString::Printf(TEXT("Antigravity's settings file %s is not valid JSON; fix or delete it"), *AntigravityConfig);
+				OutProblem = FString::Printf(TEXT("Antigravity's settings file %s could not be read, so it was left unchanged; fix or delete it"), *AntigravityConfig);
 			}
 			else if (!CliLauncherSave(Merged, AntigravityConfig))
 			{
